@@ -1,0 +1,24 @@
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import { rateLimit } from "express-rate-limit";
+import { pinoHttp } from "pino-http";
+import { env } from "./config/env.js";
+import { logger } from "./utils/logger.js";
+import { router } from "./routes/index.js";
+import { originCheck } from "./modules/auth/auth.middleware.js";
+import { errorHandler, notFound } from "./middlewares/error.js";
+
+export const app = express();
+app.set("trust proxy", 1);
+app.use(helmet());
+app.use(cors({ origin: [env.FRONTEND_URL, env.ADMIN_URL], credentials: true }));
+app.use(pinoHttp({ logger }));
+app.use(rateLimit({ windowMs: 60_000, limit: 300 }));
+app.use(express.json({ limit: "1mb" }));
+app.use(cookieParser());
+app.use(originCheck);
+app.use(env.API_PREFIX, router);
+app.use(notFound);
+app.use(errorHandler);
