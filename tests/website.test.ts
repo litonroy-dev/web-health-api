@@ -4,7 +4,13 @@ import mongoose from "mongoose";
 import dns from "node:dns";
 
 // Network is mocked: every public-looking URL passes SSRF validation, safeFetch is scripted per test.
+vi.mock("../src/jobs/checks.jobs.js", () => ({
+  syncWebsiteSchedules: vi.fn(async () => {}),
+  removeWebsiteSchedules: vi.fn(async () => {}),
+  reconcileCheckSchedulers: vi.fn(async () => {}),
+}));
 vi.mock("../src/utils/ssrf.js", async (orig) => {
+
   const actual = await orig<typeof import("../src/utils/ssrf.js")>();
   return {
     ...actual,
@@ -17,6 +23,8 @@ vi.mock("../src/utils/ssrf.js", async (orig) => {
   };
 });
 import { safeFetch } from "../src/utils/ssrf.js";
+import * as checkJobs from "../src/jobs/checks.jobs.js";
+
 import { app } from "../src/app.js";
 import { User } from "../src/modules/users/user.model.js";
 import { Workspace } from "../src/modules/workspaces/workspace.model.js";
@@ -128,7 +136,17 @@ describe("list / get / update / delete", () => {
     expect((await as(a, "patch", `/websites/${w._id}`).send({})).status).toBe(400);
     expect((await as(a, "patch", `/websites/${w._id}`).send({ url: "http://127.0.0.1" })).status).toBe(400);
   });
+  it("accepts per-website check schedules and resyncs on update", async () => {
+    const a = await makeUser("alice");
+    const res = await as(a, "post", "/websites").send({ name: "x", url: "https://x.com", checkSchedules: { dns: { intervalMinutes: 10 } } });
+    expect(res.status).toBe(201);
+    expect(res.body.data.website.checkSchedules.dns.intervalMinutes).toBe(10);
+    expect(checkJobs.syncWebsiteSchedules).toHaveBeenCalledWith(res.body.data.website._id);
+    expect((await as(a, "patch", `/websites/${res.body.data.website._id}`).send({ checkSchedules: { ssl: { intervalMinutes: 1 } } })).status).toBe(400);
+    expect((await as(a, "patch", `/websites/${res.body.data.website._id}`).send({ checkSchedules: {} })).status).toBe(400);
+  });
   it("only allows monitoring on verified websites", async () => {
+
     const a = await makeUser("alice");
     const w = await create(a);
     expect((await as(a, "patch", `/websites/${w._id}`).send({ monitoringEnabled: true })).status).toBe(400);

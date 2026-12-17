@@ -2,6 +2,8 @@
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import tls from "node:tls";
+
 import { env } from "../config/env.js";
 
 export class SsrfError extends Error {}
@@ -66,7 +68,17 @@ export async function assertSafeUrl(raw: string): Promise<URL> {
   return url;
 }
 
+/** Verifies a hostname resolves only to allowed addresses before any other network client uses it. */
+export async function resolveSafeHost(raw: string): Promise<{ host: string; addresses: dns.LookupAddress[] }> {
+  const url = await assertSafeUrl(raw);
+  const host = stripBrackets(url.hostname.toLowerCase());
+  const addresses = await dns.promises.lookup(host, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some((a) => isBlockedIp(a.address))) throw new SsrfError("Address not allowed");
+  return { host, addresses };
+}
+
 /** DNS lookup used at connect time: validates the exact addresses the socket will use (anti DNS-rebinding). */
+
 const safeLookup = ((hostname: string, options: dns.LookupOptions, cb: (...args: any[]) => void) => {
   dns.lookup(hostname, { all: true, verbatim: true }, (err, addrs) => {
     if (err) return cb(err);
@@ -76,7 +88,54 @@ const safeLookup = ((hostname: string, options: dns.LookupOptions, cb: (...args:
   });
 }) as unknown as net.LookupFunction;
 
+export interface TlsCertificateInfo {
+  host: string;
+  valid: boolean;
+  validFrom: Date;
+  validTo: Date;
+  daysRemaining: number;
+  issuer?: string;
+  subject?: string;
+  protocol?: string;
+  authorizationError?: string;
+}
+
+/** TLS handshake through the validated DNS lookup; certificate problems become data, not exceptions. */
+export async function safeTlsCertificate(raw: string, timeoutMs = 10_000): Promise<TlsCertificateInfo> {
+  const url = await assertSafeUrl(raw);
+  if (url.protocol !== "https:") throw new SsrfError("SSL checks require https");
+  const host = stripBrackets(url.hostname.toLowerCase());
+  const port = url.port ? Number(url.port) : 443;
+
+  return new Promise<TlsCertificateInfo>((resolve, reject) => {
+    const socket = tls.connect({ host, port, servername: host, lookup: safeLookup, timeout: timeoutMs, rejectUnauthorized: false }, () => {
+      const cert = socket.getPeerCertificate();
+      if (!cert.valid_from || !cert.valid_to) {
+        socket.destroy();
+        return reject(new Error("Certificate dates unavailable"));
+      }
+      const validFrom = new Date(cert.valid_from);
+      const validTo = new Date(cert.valid_to);
+      const now = Date.now();
+      const authorizationError = socket.authorizationError ? String(socket.authorizationError) : undefined;
+      const valid = socket.authorized && !authorizationError && now >= validFrom.getTime() && now <= validTo.getTime();
+      socket.destroy();
+      resolve({
+        host, valid, validFrom, validTo,
+        daysRemaining: Math.floor((validTo.getTime() - now) / 86_400_000),
+        issuer: typeof cert.issuer?.CN === "string" ? cert.issuer.CN : undefined,
+        subject: typeof cert.subject?.CN === "string" ? cert.subject.CN : undefined,
+        protocol: socket.getProtocol() ?? undefined,
+        authorizationError,
+      });
+    });
+    socket.on("timeout", () => socket.destroy(new Error("TLS handshake timed out")));
+    socket.on("error", reject);
+  });
+}
+
 export interface SafeFetchOptions {
+
   method?: "GET" | "HEAD";
   headers?: Record<string, string>;
   timeoutMs?: number;   // total time budget across redirects

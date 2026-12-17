@@ -2,6 +2,7 @@ import { z } from "zod";
 import { objectId } from "../../utils/validation.js";
 import { paginationSchema } from "../../utils/pagination.js";
 import { VERIFICATION_METHODS } from "./website.types.js";
+import { checkSchedulesSchema } from "../checks/checks.validation.js";
 
 const url = z.string().trim().url().max(2048);
 const settings = z.object({
@@ -16,6 +17,7 @@ export const createSchema = z.object({
   url,
   group: z.string().trim().min(1).max(50).optional(),
   monitoringSettings: settings.optional(),
+  checkSchedules: checkSchedulesSchema.optional(),
 });
 export const updateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -23,6 +25,7 @@ export const updateSchema = z.object({
   group: z.string().trim().max(50).nullable().optional(),
   monitoringEnabled: z.boolean().optional(),
   monitoringSettings: settings.optional(),
+  checkSchedules: checkSchedulesSchema.optional(),
 }).refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export const verifySchema = z.object({ method: z.enum(VERIFICATION_METHODS) });
 export const listQuery = paginationSchema.extend({

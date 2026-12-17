@@ -8,6 +8,8 @@ import { Website } from "../websites/website.model.js";
 import { normalizeDomain } from "../websites/website.utils.js";
 import { UptimeCheck } from "../uptime/uptimeCheck.model.js";
 import { getHistory } from "../uptime/uptime.service.js";
+import { deleteIncidentsForMonitor, deleteIncidentsForWebsite } from "../incidents/incident.service.js";
+
 import { Monitor } from "./monitor.model.js";
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
@@ -82,7 +84,9 @@ export async function deleteMonitor(ctx: Ctx, id: string) {
   const monitor = await getOwned(ctx, id);
   await removeMonitorSchedule(id);
   await UptimeCheck.deleteMany({ monitorId: id });
+  await deleteIncidentsForMonitor(id);
   await monitor.deleteOne();
+
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "monitor.deleted", targetType: "monitor", targetId: id, ip: ctx.ip });
 }
 
@@ -102,6 +106,8 @@ export async function deleteMonitorsForWebsite(websiteId: string) {
   const monitors = await Monitor.find({ websiteId }).select("_id");
   for (const m of monitors) await removeMonitorSchedule(m.id);
   await UptimeCheck.deleteMany({ websiteId });
+  await deleteIncidentsForWebsite(websiteId);
   await Monitor.deleteMany({ websiteId });
+
 }
 

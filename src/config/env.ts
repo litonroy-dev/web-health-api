@@ -14,6 +14,7 @@ const schema = z.object({
   LOG_LEVEL: z.string().default("info"),
   UPTIME_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(10),
   UPTIME_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
+  CHECK_RETENTION_DAYS: z.coerce.number().int().min(1).default(180),
 });
 
 const parsed = schema.safeParse(process.env);

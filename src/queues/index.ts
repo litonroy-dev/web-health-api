@@ -5,6 +5,7 @@ export const QUEUE_NAMES = {
   uptime: "uptime-check-queue",
   ssl: "ssl-check-queue",
   dns: "dns-check-queue",
+  domainExpiry: "domain-expiry-queue",
   seo: "seo-audit-queue",
   performance: "performance-audit-queue",
   security: "security-audit-queue",

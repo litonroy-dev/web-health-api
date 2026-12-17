@@ -14,7 +14,13 @@ vi.mock("../src/utils/ssrf.js", async (orig) => {
     safeFetch: vi.fn(),
   };
 });
+vi.mock("../src/jobs/checks.jobs.js", () => ({
+  syncWebsiteSchedules: vi.fn(async () => {}),
+  removeWebsiteSchedules: vi.fn(async () => {}),
+  reconcileCheckSchedulers: vi.fn(async () => {}),
+}));
 vi.mock("../src/jobs/uptime.jobs.js", () => ({
+
   syncMonitorSchedule: vi.fn(async () => {}),
   removeMonitorSchedule: vi.fn(async () => {}),
   enqueueManualCheck: vi.fn(async () => {}),

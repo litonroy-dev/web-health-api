@@ -1,4 +1,11 @@
-﻿import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+﻿import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../src/jobs/checks.jobs.js", () => ({
+  syncWebsiteSchedules: vi.fn(async () => {}),
+  removeWebsiteSchedules: vi.fn(async () => {}),
+  reconcileCheckSchedulers: vi.fn(async () => {}),
+}));
+
 import request from "supertest";
 import mongoose from "mongoose";
 import { app } from "../src/app.js";
@@ -56,7 +63,16 @@ describe("workspace basics", () => {
     expect(res.status).toBe(200);
     expect(await AuditLog.countDocuments({ action: "workspace.updated" })).toBe(1);
   });
+  it("configures plan-level check schedules", async () => {
+    const a = await makeUser("alice");
+    const res = await a.agent.patch(`${API}/workspaces/${a.workspaceId}`).send({ plan: "pro", settings: { checkSchedules: { dns: { intervalMinutes: 15 } } } });
+    expect(res.status).toBe(200);
+    expect(res.body.data.workspace).toMatchObject({ plan: "pro", settings: { checkSchedules: { dns: { intervalMinutes: 15 } } } });
+    expect((await a.agent.patch(`${API}/workspaces/${a.workspaceId}`).send({ plan: "gold" })).status).toBe(400);
+    expect((await a.agent.patch(`${API}/workspaces/${a.workspaceId}`).send({ settings: { checkSchedules: { ssl: { intervalMinutes: 1 } } } })).status).toBe(400);
+  });
   it("rejects invalid ids and bodies", async () => {
+
     const a = await makeUser("alice");
     expect((await a.agent.get(`${API}/workspaces/not-an-id`)).status).toBe(400);
     expect((await a.agent.patch(`${API}/workspaces/${a.workspaceId}`).send({})).status).toBe(400);

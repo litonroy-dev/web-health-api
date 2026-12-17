@@ -3,14 +3,19 @@ import { connectRedis, redis } from "../config/redis.js";
 import { logger } from "../utils/logger.js";
 import { closeQueues } from "../queues/index.js";
 import { reconcileSchedulers } from "../jobs/uptime.jobs.js";
+import { reconcileCheckSchedulers } from "../jobs/checks.jobs.js";
 import { createUptimeWorker } from "./uptime.worker.js";
+import { createSslWorker } from "./ssl.worker.js";
+import { createDnsWorker } from "./dns.worker.js";
+import { createDomainExpiryWorker } from "./domainExpiry.worker.js";
 
 // Separate process from the API: `npm run worker`
 async function main() {
   await connectDatabase();
   await connectRedis();
-  const workers = [createUptimeWorker()];
+  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker()];
   await reconcileSchedulers();
+  await reconcileCheckSchedulers();
   logger.info("Workers started");
 
   const shutdown = async () => {

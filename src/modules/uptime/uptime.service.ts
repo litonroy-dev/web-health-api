@@ -4,6 +4,8 @@ import { paginationMeta } from "../../utils/pagination.js";
 import { Website } from "../websites/website.model.js";
 import { Monitor, type MonitorDoc } from "../monitors/monitor.model.js";
 import { UptimeCheck } from "./uptimeCheck.model.js";
+import { openIncident, resolveIncident } from "../incidents/incident.service.js";
+
 
 interface AttemptResult { ok: boolean; statusCode?: number; responseTime: number; errorMessage?: string }
 export type Transition = "down" | "recovered" | null;
@@ -57,11 +59,12 @@ export async function runUptimeCheck(monitorId: string, opts: { retryDelayMs?: n
   }
 
   const now = new Date();
-  await UptimeCheck.create({
+  const check = await UptimeCheck.create({
     monitorId: monitor._id, websiteId: monitor.websiteId, workspaceId: monitor.workspaceId,
     status: result.ok ? "up" : "down", statusCode: result.statusCode, responseTime: result.responseTime,
     errorMessage: result.errorMessage, attempts, checkedAt: now,
   });
+
 
   const previous = monitor.status;
   let next = previous;
@@ -78,7 +81,10 @@ export async function runUptimeCheck(monitorId: string, opts: { retryDelayMs?: n
   if (next !== previous) monitor.lastStatusChangeAt = now;
   await monitor.save();
 
+  if (transition === "down") await openIncident(monitor, result.errorMessage, String(check._id));
+  if (transition === "recovered") await resolveIncident(monitor, String(check._id));
   if (transition) logger.info({ monitorId, websiteId: String(monitor.websiteId), transition, error: result.errorMessage }, "Monitor status changed");
+
   return { status: next, transition, attempts, monitorId, websiteId: String(monitor.websiteId), workspaceId: String(monitor.workspaceId), error: result.errorMessage };
 }
 

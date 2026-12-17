@@ -16,6 +16,11 @@ const websiteSchema = new Schema({
     timeoutSeconds: { type: Number, default: 10, min: 1, max: 60 },
     retries: { type: Number, default: 2, min: 0, max: 5 },
   },
+  checkSchedules: {
+    ssl: { enabled: Boolean, intervalMinutes: { type: Number, min: 30, max: 10080 } },
+    dns: { enabled: Boolean, intervalMinutes: { type: Number, min: 5, max: 1440 } },
+    domainExpiry: { enabled: Boolean, intervalMinutes: { type: Number, min: 60, max: 10080 } },
+  },
   createdBy: { type: Types.ObjectId, ref: "User", required: true },
 }, { timestamps: true });
 

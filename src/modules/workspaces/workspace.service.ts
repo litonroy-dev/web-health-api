@@ -2,6 +2,9 @@ import { AppError } from "../../utils/response.js";
 import { WorkspaceMember } from "../workspace-members/member.model.js";
 import { Website } from "../websites/website.model.js";
 import { deleteMonitorsForWebsite } from "../monitors/monitor.service.js";
+import { deleteIncidentsForWebsite } from "../incidents/incident.service.js";
+import { deleteChecksForWebsite } from "../checks/checks.service.js";
+import { removeWebsiteSchedules, syncWebsiteSchedules } from "../../jobs/checks.jobs.js";
 import { recordAudit } from "../audit-logs/audit.service.js";
 import { Workspace } from "./workspace.model.js";
 
@@ -27,18 +30,34 @@ export async function getWorkspace(id: string) {
   return workspace;
 }
 
-export async function updateWorkspace(id: string, actorId: string, input: { name?: string; settings?: { timezone?: string } }, ip?: string) {
+export async function updateWorkspace(id: string, actorId: string, input: {
+  name?: string;
+  plan?: "free" | "starter" | "pro" | "business";
+  settings?: { timezone?: string; checkSchedules?: Record<string, { enabled?: boolean; intervalMinutes?: number }> };
+}, ip?: string) {
   const workspace = await getWorkspace(id);
   if (input.name) workspace.name = input.name;
+  if (input.plan) workspace.plan = input.plan;
   if (input.settings?.timezone) workspace.set("settings.timezone", input.settings.timezone);
+  if (input.settings?.checkSchedules) {
+    for (const [kind, value] of Object.entries(input.settings.checkSchedules)) {
+      for (const [field, v] of Object.entries(value)) workspace.set(`settings.checkSchedules.${kind}.${field}`, v);
+    }
+  }
   await workspace.save();
   await recordAudit({ actorId, workspaceId: id, action: "workspace.updated", targetType: "workspace", targetId: id, metadata: { fields: Object.keys(input) }, ip });
+  if (input.plan || input.settings?.checkSchedules) {
+    for (const site of await Website.find({ workspaceId: id }).select("_id")) await syncWebsiteSchedules(site.id);
+  }
   return workspace;
 }
 
 export async function deleteWorkspace(id: string, actorId: string, ip?: string) {
   for (const site of await Website.find({ workspaceId: id }).select("_id")) {
+    await removeWebsiteSchedules(site.id);
     await deleteMonitorsForWebsite(site.id);
+    await deleteIncidentsForWebsite(site.id);
+    await deleteChecksForWebsite(site.id);
   }
   await Website.deleteMany({ workspaceId: id });
   await WorkspaceMember.deleteMany({ workspaceId: id });
