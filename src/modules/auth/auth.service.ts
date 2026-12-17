@@ -7,6 +7,8 @@ import { randomToken, sha256 } from "../../utils/crypto.js";
 import { User } from "../users/user.model.js";
 import { toPublicUser } from "../users/user.service.js";
 import { RefreshToken } from "./refreshToken.model.js";
+import { createWorkspace } from "../workspaces/workspace.service.js";
+import { recordAudit } from "../audit-logs/audit.service.js";
 
 export const ACCESS_TTL_SECONDS = 15 * 60;
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -49,7 +51,9 @@ export async function register(input: { name: string; email: string; password: s
   if (await User.exists({ email: input.email })) throw new AppError(409, "Email already registered");
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_COST);
   const user = await User.create({ name: input.name, email: input.email, passwordHash });
+  await createWorkspace(user, `${user.name}'s Workspace`);
   await createVerificationToken(user.id, user.email);
+  await recordAudit({ actorId: user.id, action: "auth.registered" });
   return toPublicUser(user);
 }
 
@@ -60,6 +64,7 @@ export async function login(input: { email: string; password: string }, meta: Me
   if (user.status !== "active") throw new AppError(403, "Account is suspended");
   user.lastLoginAt = new Date();
   await user.save();
+  await recordAudit({ actorId: user.id, action: "auth.login", ip: meta.ip });
   return { user: toPublicUser(user), ...(await issueSession(user, meta)) };
 }
 
@@ -93,6 +98,7 @@ export async function changePassword(userId: string, currentPassword: string, ne
   user.passwordChangedAt = new Date();
   await user.save();
   await revokeAll(userId);
+  await recordAudit({ actorId: userId, action: "auth.password_changed", ip: meta.ip });
   return issueSession(user, meta);
 }
 
