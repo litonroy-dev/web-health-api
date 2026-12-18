@@ -12,6 +12,7 @@ import { checkOwnership, verificationInstructions } from "./website.verification
 import type { VerificationMethod } from "./website.types.js";
 import { removeWebsiteSchedules, syncWebsiteSchedules } from "../../jobs/checks.jobs.js";
 import { deleteChecksForWebsite } from "../checks/checks.service.js";
+import { deleteSeoForWebsite } from "../seo/seo.service.js";
 
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
@@ -142,9 +143,10 @@ export async function updateWebsite(ctx: Ctx, id: string, input: {
 
 export async function deleteWebsite(ctx: Ctx, id: string) {
   const site = await getOwned(ctx, id);
-  // TODO: cascade to SEO/performance/security audits as those modules are added
+  // TODO(Phase 5): cascade performance/security audits as those modules are added
   await deleteMonitorsForWebsite(id);
   await deleteChecksForWebsite(id);
+  await deleteSeoForWebsite(id);
   await removeWebsiteSchedules(id);
   await site.deleteOne();
 

@@ -8,12 +8,13 @@ import { createUptimeWorker } from "./uptime.worker.js";
 import { createSslWorker } from "./ssl.worker.js";
 import { createDnsWorker } from "./dns.worker.js";
 import { createDomainExpiryWorker } from "./domainExpiry.worker.js";
+import { createSeoWorker } from "./seo.worker.js";
 
 // Separate process from the API: `npm run worker`
 async function main() {
   await connectDatabase();
   await connectRedis();
-  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker()];
+  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker(), createSeoWorker()];
   await reconcileSchedulers();
   await reconcileCheckSchedulers();
   logger.info("Workers started");
