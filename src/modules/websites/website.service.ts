@@ -13,6 +13,9 @@ import type { VerificationMethod } from "./website.types.js";
 import { removeWebsiteSchedules, syncWebsiteSchedules } from "../../jobs/checks.jobs.js";
 import { deleteChecksForWebsite } from "../checks/checks.service.js";
 import { deleteSeoForWebsite } from "../seo/seo.service.js";
+import { removeSeoSchedule, syncSeoSchedule } from "../../jobs/seo.jobs.js";
+import { deletePerformanceForWebsite } from "../performance/performance.service.js";
+import { deleteSecurityForWebsite } from "../security/security.service.js";
 
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
@@ -40,7 +43,7 @@ async function getOwned(ctx: Ctx, id: string) {
 
 const isDuplicate = (err: unknown) => (err as { code?: number })?.code === 11000;
 
-export async function createWebsite(ctx: Ctx, input: { name: string; url: string; group?: string; monitoringSettings?: object; checkSchedules?: object }) {
+export async function createWebsite(ctx: Ctx, input: { name: string; url: string; group?: string; monitoringSettings?: object; checkSchedules?: object; seoSchedule?: object }) {
 
   const workspace = await Workspace.findById(ctx.workspaceId);
   const limit = workspace?.limits?.maxWebsites ?? 5;
@@ -52,11 +55,13 @@ export async function createWebsite(ctx: Ctx, input: { name: string; url: string
     const site = await Website.create({
       name: input.name, url, normalizedDomain, group: input.group, monitoringSettings: input.monitoringSettings,
       checkSchedules: input.checkSchedules,
+      seoSchedule: input.seoSchedule,
 
       workspaceId: ctx.workspaceId, createdBy: ctx.userId, verificationToken: `wh-${randomToken(16)}`,
     });
     await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "website.created", targetType: "website", targetId: site.id, metadata: { domain: normalizedDomain }, ip: ctx.ip });
     await syncWebsiteSchedules(site.id);
+    await syncSeoSchedule(site.id);
     return present(site);
 
   } catch (err) {
@@ -99,6 +104,7 @@ export async function getWebsite(ctx: Ctx, id: string) {
 export async function updateWebsite(ctx: Ctx, id: string, input: {
   name?: string; url?: string; group?: string | null; monitoringEnabled?: boolean; monitoringSettings?: Record<string, number>;
   checkSchedules?: Record<string, { enabled?: boolean; intervalMinutes?: number }>;
+  seoSchedule?: { enabled?: boolean; intervalMinutes?: number; maxPages?: number; maxDepth?: number };
 
 }) {
   const site = await getOwned(ctx, id);
@@ -106,8 +112,9 @@ export async function updateWebsite(ctx: Ctx, id: string, input: {
   if (input.group !== undefined) site.group = input.group ?? undefined;
   if (input.monitoringSettings) for (const [k, v] of Object.entries(input.monitoringSettings)) site.set(`monitoringSettings.${k}`, v);
   if (input.checkSchedules) for (const [kind, value] of Object.entries(input.checkSchedules)) {
-    for (const [field, v] of Object.entries(value)) site.set(`checkSchedules.${kind}.${field}`, v);
+    for (const [field, v] of Object.entries(value as any)) site.set(`checkSchedules.${kind}.${field}`, v);
   }
+  if (input.seoSchedule) for (const [field, v] of Object.entries(input.seoSchedule)) site.set(`seoSchedule.${field}`, v);
 
 
   if (input.url) {
@@ -137,17 +144,20 @@ export async function updateWebsite(ctx: Ctx, id: string, input: {
   }
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "website.updated", targetType: "website", targetId: id, metadata: { fields: Object.keys(input) }, ip: ctx.ip });
   await syncWebsiteSchedules(id);
+  await syncSeoSchedule(id);
   return present(site);
 
 }
 
 export async function deleteWebsite(ctx: Ctx, id: string) {
   const site = await getOwned(ctx, id);
-  // TODO(Phase 5): cascade performance/security audits as those modules are added
   await deleteMonitorsForWebsite(id);
   await deleteChecksForWebsite(id);
   await deleteSeoForWebsite(id);
+  await deletePerformanceForWebsite(id);
+  await deleteSecurityForWebsite(id);
   await removeWebsiteSchedules(id);
+  await removeSeoSchedule(id);
   await site.deleteOne();
 
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "website.deleted", targetType: "website", targetId: id, metadata: { domain: site.normalizedDomain }, ip: ctx.ip });
@@ -162,6 +172,7 @@ export async function verifyWebsite(ctx: Ctx, id: string, method: VerificationMe
   await site.save();
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: verified ? "website.verified" : "website.verification_failed", targetType: "website", targetId: id, metadata: { method }, ip: ctx.ip });
   await syncWebsiteSchedules(id);
+  await syncSeoSchedule(id);
   return present(site);
 
 }

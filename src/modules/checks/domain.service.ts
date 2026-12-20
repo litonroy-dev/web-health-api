@@ -1,6 +1,8 @@
 import { safeFetch } from "../../utils/ssrf.js";
+import { logger } from "../../utils/logger.js";
 import { Website } from "../websites/website.model.js";
 import { DomainCheck } from "./domainCheck.model.js";
+import { enqueueNotification } from "../../jobs/notification.jobs.js";
 
 interface RdapEvent { eventAction?: string; eventDate?: string }
 
@@ -31,6 +33,20 @@ export async function runDomainExpiryCheck(websiteId: string) {
       websiteId: website._id, workspaceId: website.workspaceId, domain: website.normalizedDomain,
       expiresAt, daysRemaining, registrar, ok: true,
     });
+    if (daysRemaining <= 30) {
+      try {
+        await enqueueNotification({
+          workspaceId: String(website.workspaceId),
+          event: "domain.expiring",
+          severity: daysRemaining <= 0 ? "critical" : daysRemaining <= 7 ? "high" : "medium",
+          subject: `Domain expiring soon for ${website.normalizedDomain}`,
+          body: `Domain ${daysRemaining <= 0 ? "expired" : `expires in ${daysRemaining} day(s)`}. Expiry: ${expiresAt.toISOString()}`,
+          dedupeKey: `domain:${website.id}:${expiresAt.toISOString().slice(0, 10)}`,
+        });
+      } catch (err) {
+        logger.warn({ err, websiteId }, "Failed to enqueue domain expiry notification");
+      }
+    }
     return { ok: true, expiresAt, daysRemaining, registrar };
   } catch (err) {
     const message = String((err as Error).message ?? err).slice(0, 300);

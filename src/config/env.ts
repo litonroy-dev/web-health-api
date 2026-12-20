@@ -15,6 +15,14 @@ const schema = z.object({
   UPTIME_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(10),
   UPTIME_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
   CHECK_RETENTION_DAYS: z.coerce.number().int().min(1).default(180),
+  PAGESPEED_API_KEY: z.string().optional(),
+  SAFE_BROWSING_API_KEY: z.string().optional(),
+  BREVO_API_KEY: z.string().optional(),
+  BREVO_SENDER_EMAIL: z.string().email().optional(),
+  BREVO_SENDER_NAME: z.string().default("WebHealth"),
+  SEND_VERIFICATION_EMAIL: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
 });
 
 const parsed = schema.safeParse(process.env);

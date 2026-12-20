@@ -5,6 +5,7 @@ import { Website } from "../websites/website.model.js";
 import { Monitor, type MonitorDoc } from "../monitors/monitor.model.js";
 import { UptimeCheck } from "./uptimeCheck.model.js";
 import { openIncident, resolveIncident } from "../incidents/incident.service.js";
+import { enqueueNotification } from "../../jobs/notification.jobs.js";
 
 
 interface AttemptResult { ok: boolean; statusCode?: number; responseTime: number; errorMessage?: string }
@@ -81,8 +82,14 @@ export async function runUptimeCheck(monitorId: string, opts: { retryDelayMs?: n
   if (next !== previous) monitor.lastStatusChangeAt = now;
   await monitor.save();
 
-  if (transition === "down") await openIncident(monitor, result.errorMessage, String(check._id));
-  if (transition === "recovered") await resolveIncident(monitor, String(check._id));
+  if (transition === "down") {
+    await openIncident(monitor, result.errorMessage, String(check._id));
+    await enqueueNotification({ workspaceId: String(monitor.workspaceId), event: "monitor.down", severity: "high", subject: `${monitor.name} is down`, body: result.errorMessage ?? "Monitor check failed", dedupeKey: `monitor:${monitor.id}:down` });
+  }
+  if (transition === "recovered") {
+    await resolveIncident(monitor, String(check._id));
+    await enqueueNotification({ workspaceId: String(monitor.workspaceId), event: "monitor.recovered", severity: "info", subject: `${monitor.name} recovered`, body: "Monitor is back up", dedupeKey: `monitor:${monitor.id}:recovered:${Date.now()}` });
+  }
   if (transition) logger.info({ monitorId, websiteId: String(monitor.websiteId), transition, error: result.errorMessage }, "Monitor status changed");
 
   return { status: next, transition, attempts, monitorId, websiteId: String(monitor.websiteId), workspaceId: String(monitor.workspaceId), error: result.errorMessage };

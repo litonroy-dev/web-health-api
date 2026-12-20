@@ -9,14 +9,20 @@ import { createSslWorker } from "./ssl.worker.js";
 import { createDnsWorker } from "./dns.worker.js";
 import { createDomainExpiryWorker } from "./domainExpiry.worker.js";
 import { createSeoWorker } from "./seo.worker.js";
+import { reconcileSeoSchedulers } from "../jobs/seo.jobs.js";
+import { createPerformanceWorker } from "./performance.worker.js";
+import { createSecurityWorker } from "./security.worker.js";
+import { createNotificationWorker } from "./notification.worker.js";
+import { createAiWorker } from "./ai.worker.js";
 
 // Separate process from the API: `npm run worker`
 async function main() {
   await connectDatabase();
   await connectRedis();
-  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker(), createSeoWorker()];
+  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker(), createSeoWorker(), createPerformanceWorker(), createSecurityWorker(), createNotificationWorker(), createAiWorker()];
   await reconcileSchedulers();
   await reconcileCheckSchedulers();
+  await reconcileSeoSchedulers();
   logger.info("Workers started");
 
   const shutdown = async () => {

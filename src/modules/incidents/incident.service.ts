@@ -5,6 +5,7 @@ import { recordAudit } from "../audit-logs/audit.service.js";
 import type { MonitorDoc } from "../monitors/monitor.model.js";
 import { Incident, type IncidentStatus } from "./incident.model.js";
 import { IncidentEvent, type IncidentEventType } from "./incidentEvent.model.js";
+import { enqueueNotification } from "../../jobs/notification.jobs.js";
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
 const ACTIVE: IncidentStatus[] = ["open", "investigating", "acknowledged"];
@@ -40,6 +41,7 @@ export async function openIncident
     if (!incident) throw err;
   }
   await addEvent(incident.id, String(monitor.workspaceId), "detected", "Incident detected", undefined, { checkId, error: errorMessage });
+  await enqueueNotification({ workspaceId: String(monitor.workspaceId), event: "incident.created", severity: "high", subject: `Incident: ${monitor.name}`, body: errorMessage ?? "Incident detected", dedupeKey: `incident:${incident.id}:created` });
   return incident;
 }
 
@@ -54,6 +56,7 @@ export async function resolveIncident
     incident.resolvedCheckId = checkId ? new Types.ObjectId(checkId) : undefined;
     await incident.save();
     await addEvent(incident.id, String(monitor.workspaceId), "resolved", "Incident resolved", undefined, { checkId });
+    await enqueueNotification({ workspaceId: String(monitor.workspaceId), event: "incident.resolved", severity: "info", subject: `Incident resolved: ${monitor.name}`, body: "Incident resolved automatically", dedupeKey: `incident:${incident.id}:resolved` });
   }
   return active.length;
 }

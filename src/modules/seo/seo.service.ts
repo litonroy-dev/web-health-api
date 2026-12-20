@@ -7,6 +7,7 @@ import { SeoIssue } from "./seoIssue.model.js";
 import { crawlSite } from "./seo.crawler.js";
 import { analyzeSite, computeScore } from "./seo.analyzer.js";
 import { enqueueSeoAudit } from "../../jobs/seo.jobs.js";
+import { enqueueNotification } from "../../jobs/notification.jobs.js";
 import type { SeoAuditOptions, SeoIssueInput } from "./seo.types.js";
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
@@ -118,6 +119,24 @@ export async function runSeoAudit(auditId: string) {
     audit.summary = { pagesCrawled: pages.length, ...summarize(unique) };
     audit.completedAt = new Date();
     await audit.save();
+    await enqueueNotification({
+      workspaceId: String(audit.workspaceId),
+      event: "seo.completed",
+      severity: (audit.summary.errors ?? 0) > 0 ? "medium" : "info",
+      subject: `SEO audit completed for ${site.normalizedDomain}`,
+      body: `Score: ${audit.score}/100. Errors: ${audit.summary.errors}, warnings: ${audit.summary.warnings}, notices: ${audit.summary.notices}.`,
+      dedupeKey: `seo:${audit.id}:completed`,
+    });
+    if ((audit.summary.errors ?? 0) > 0) {
+      await enqueueNotification({
+        workspaceId: String(audit.workspaceId),
+        event: "seo.critical",
+        severity: "high",
+        subject: `Critical SEO issues found for ${site.normalizedDomain}`,
+        body: `Audit found ${audit.summary.errors} critical SEO issue(s). Score: ${audit.score}/100.`,
+        dedupeKey: `seo:${audit.id}:critical`,
+      });
+    }
     return { status: audit.status, score: audit.score, pages: pages.length, issues: unique.length, sitemapFound: !!sitemap?.found, robotsFound: !!robotsTxt?.found, homeUrl };
   } catch (err) {
     audit.status = "failed";

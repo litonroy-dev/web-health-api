@@ -6,6 +6,7 @@ import { recordAudit } from "../audit-logs/audit.service.js";
 import { ROLE_RANK, type WorkspaceRole } from "../workspaces/workspace.types.js";
 import { Workspace } from "../workspaces/workspace.model.js";
 import { WorkspaceMember } from "./member.model.js";
+import { sendEmail } from "../notifications/notification.sender.js";
 
 type Assignable = "admin" | "member" | "viewer";
 interface Actor { id: string; role: WorkspaceRole; ip?: string }
@@ -41,7 +42,8 @@ export async function invite(workspaceId: string, actor: Actor, input: { email: 
     ? Object.assign(existing, fields)
     : new WorkspaceMember({ workspaceId, email: input.email, ...fields });
   await member.save();
-  // TODO(Phase 6): send invitation email via Resend.
+  const link = `${env.FRONTEND_URL}/invitations/accept?token=${encodeURIComponent(token)}`;
+  await sendEmail(input.email, "Workspace invitation", `You were invited to a workspace.\nAccept: ${link}\n\nToken: ${token}`);
   if (env.NODE_ENV !== "production") logger.info({ email: input.email, token }, "Workspace invite token (dev only)");
   await recordAudit({ actorId: actor.id, workspaceId, action: "member.invited", targetType: "member", targetId: member.id, metadata: { email: input.email, role: input.role }, ip: actor.ip });
   return member;

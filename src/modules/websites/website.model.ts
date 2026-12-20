@@ -21,6 +21,12 @@ const websiteSchema = new Schema({
     dns: { enabled: Boolean, intervalMinutes: { type: Number, min: 5, max: 1440 } },
     domainExpiry: { enabled: Boolean, intervalMinutes: { type: Number, min: 60, max: 10080 } },
   },
+  seoSchedule: {
+    enabled: { type: Boolean, default: false },
+    intervalMinutes: { type: Number, min: 60, max: 43200, default: 10080 },
+    maxPages: { type: Number, min: 1, max: 50, default: 10 },
+    maxDepth: { type: Number, min: 0, max: 5, default: 2 },
+  },
   createdBy: { type: Types.ObjectId, ref: "User", required: true },
 }, { timestamps: true });
 

@@ -11,6 +11,7 @@ const workspaceSchema = new Schema({
       dns: { enabled: Boolean, intervalMinutes: Number },
       domainExpiry: { enabled: Boolean, intervalMinutes: Number },
     },
+    seoSchedule: { enabled: Boolean, intervalMinutes: Number, maxPages: Number, maxDepth: Number },
   },
   limits: { maxWebsites: { type: Number, default: 5 }, maxMembers: { type: Number, default: 5 }, maxMonitors: { type: Number, default: 10 } },
 }, { timestamps: true });
