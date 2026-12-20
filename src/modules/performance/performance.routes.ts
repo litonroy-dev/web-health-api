@@ -1,0 +1,11 @@
+﻿import { Router } from "express";
+import { validate } from "../../middlewares/validate.js";
+import { requireAuth } from "../auth/auth.middleware.js";
+import { requireWorkspaceHeader } from "../workspaces/workspace.middleware.js";
+import * as c from "./performance.controller.js";
+import * as v from "./performance.validation.js";
+export const performanceRouter = Router();
+performanceRouter.use(requireAuth);
+performanceRouter.post("/audits", requireWorkspaceHeader("member"), validate({ body: v.createSchema }), c.create);
+performanceRouter.get("/audits", requireWorkspaceHeader("viewer"), validate({ query: v.listQuery }), c.list);
+performanceRouter.get("/audits/:id", validate({ params: v.idParams }), requireWorkspaceHeader("viewer"), c.get);

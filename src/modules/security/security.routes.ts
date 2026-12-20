@@ -1,0 +1,12 @@
+﻿import { Router } from "express";
+import { validate } from "../../middlewares/validate.js";
+import { requireAuth } from "../auth/auth.middleware.js";
+import { requireWorkspaceHeader } from "../workspaces/workspace.middleware.js";
+import * as c from "./security.controller.js";
+import * as v from "./security.validation.js";
+export const securityRouter = Router();
+securityRouter.use(requireAuth);
+securityRouter.post("/audits", requireWorkspaceHeader("member"), validate({ body: v.createSchema }), c.create);
+securityRouter.get("/audits", requireWorkspaceHeader("viewer"), validate({ query: v.listQuery }), c.list);
+securityRouter.get("/audits/:id", validate({ params: v.idParams }), requireWorkspaceHeader("viewer"), c.get);
+securityRouter.get("/audits/:id/issues", validate({ params: v.idParams }), requireWorkspaceHeader("viewer"), validate({ query: v.issuesQuery }), c.issues);
