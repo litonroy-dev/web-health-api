@@ -9,6 +9,7 @@ import { toPublicUser } from "../users/user.service.js";
 import { RefreshToken } from "./refreshToken.model.js";
 import { createWorkspace } from "../workspaces/workspace.service.js";
 import { recordAudit } from "../audit-logs/audit.service.js";
+import { sendEmail } from "../notifications/notification.sender.js";
 
 export const ACCESS_TTL_SECONDS = 15 * 60;
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -43,7 +44,15 @@ async function createVerificationToken(userId: string, email: string) {
     emailVerificationTokenHash: sha256(token),
     emailVerificationExpiresAt: new Date(Date.now() + 24 * 3600_000),
   });
-  // TODO(Phase 6): send via Resend. Until then, log in non-production only.
+  const link = `${env.FRONTEND_URL}/verify-email?token=${encodeURIComponent(token)}`;
+  if (!env.SEND_VERIFICATION_EMAIL) {
+    logger.info({ email }, "Verification email disabled (SEND_VERIFICATION_EMAIL=false)");
+  } else try {
+    await sendEmail(email, "Verify your email", `Verify your email: ${link}\n\nToken: ${token}`);
+  } catch (err) {
+    // The account already exists; a mail outage must not turn registration into a 500.
+    logger.error({ err, email }, "Failed to send verification email");
+  }
   if (env.NODE_ENV !== "production") logger.info({ email, token }, "Email verification token (dev only)");
 }
 
@@ -122,7 +131,8 @@ export async function forgotPassword(email: string) {
     passwordResetExpiresAt: new Date(Date.now() + 3600_000),
   });
   await user.save();
-  // TODO(Phase 6): send via Resend.
+  const link = `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}`;
+  await sendEmail(email, "Reset your password", `Reset your password: ${link}\n\nToken: ${token}`);
   if (env.NODE_ENV !== "production") logger.info({ email, token }, "Password reset token (dev only)");
 }
 

@@ -8,7 +8,7 @@ import * as v from "./auth.validation.js";
 
 const strictLimit = rateLimit({
   windowMs: 15 * 60_000,
-  limit: 20,
+  limit: 30,
   skip: () => env.NODE_ENV === "test",
   message: { success: false, message: "Too many attempts, try again later", errors: [] },
 });
