@@ -1,0 +1,30 @@
+﻿import { Router } from "express";
+import type { Request, RequestHandler } from "express";
+import { z } from "zod";
+import { validate } from "../../middlewares/validate.js";
+import { requireAuth } from "../auth/auth.middleware.js";
+import { requireWorkspaceHeader } from "../workspaces/workspace.middleware.js";
+import { ok } from "../../utils/response.js";
+import { paginationSchema } from "../../utils/pagination.js";
+import { objectId } from "../../utils/validation.js";
+import * as svc from "./ai.service.js";
+
+const ctx = (req: Request) => ({ workspaceId: req.workspace!.id, userId: req.user!.id });
+const id = (req: Request) => req.params.id as string;
+const createRca: RequestHandler = async (req,res)=> ok(res,{analysis: await svc.requestIncidentRca(ctx(req), req.body.incidentId)},"AI analysis queued",202);
+const createSeo: RequestHandler = async (req,res)=> ok(res,{analysis: await svc.requestSeoSuggestions(ctx(req), req.body.websiteId)},"AI analysis queued",202);
+const chat: RequestHandler = async (req,res)=> ok(res,{analysis: await svc.chat(ctx(req), req.body.message, req.body.websiteId)},"AI analysis queued",202);
+const errorPattern: RequestHandler = async (req,res)=> ok(res,{analysis: await svc.requestErrorPatternDetection(ctx(req), req.body.websiteId)},"AI analysis queued",202);
+const fixVerification: RequestHandler = async (req,res)=> ok(res,{analysis: await svc.requestFixVerification(ctx(req), req.body.websiteId, req.body.incidentId)},"AI analysis queued",202);
+const get: RequestHandler = async (req,res)=> ok(res,{analysis: await svc.getAnalysis(ctx(req), id(req))});
+const list: RequestHandler = async (req,res)=> ok(res, await svc.listAnalyses(ctx(req), res.locals.query));
+
+export const aiRouter = Router();
+aiRouter.use(requireAuth);
+aiRouter.post("/incident-rca", requireWorkspaceHeader("member"), validate({ body: z.object({ incidentId: objectId }) }), createRca);
+aiRouter.post("/seo-suggestions", requireWorkspaceHeader("member"), validate({ body: z.object({ websiteId: objectId }) }), createSeo);
+aiRouter.post("/chat", requireWorkspaceHeader("member"), validate({ body: z.object({ message: z.string().trim().min(1).max(2000), websiteId: objectId.optional() }) }), chat);
+aiRouter.post("/error-patterns", requireWorkspaceHeader("member"), validate({ body: z.object({ websiteId: objectId }) }), errorPattern);
+aiRouter.post("/fix-verification", requireWorkspaceHeader("member"), validate({ body: z.object({ websiteId: objectId, incidentId: objectId.optional() }) }), fixVerification);
+aiRouter.get("/analyses", requireWorkspaceHeader("viewer"), validate({ query: paginationSchema.extend({ type: z.string().optional() }) }), list);
+aiRouter.get("/analyses/:id", validate({ params: z.object({ id: objectId }) }), requireWorkspaceHeader("viewer"), get);
