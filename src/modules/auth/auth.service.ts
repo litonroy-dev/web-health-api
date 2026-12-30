@@ -63,7 +63,7 @@ export async function register(input: { name: string; email: string; password: s
   await createWorkspace(user, `${user.name}'s Workspace`);
   await createVerificationToken(user.id, user.email);
   await recordAudit({ actorId: user.id, action: "auth.registered" });
-  return toPublicUser(user);
+  return { ...toPublicUser(user), verificationEmailSent: env.SEND_VERIFICATION_EMAIL };
 }
 
 export async function login(input: { email: string; password: string }, meta: Meta) {
