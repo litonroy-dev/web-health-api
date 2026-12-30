@@ -14,15 +14,18 @@ import { createPerformanceWorker } from "./performance.worker.js";
 import { createSecurityWorker } from "./security.worker.js";
 import { createNotificationWorker } from "./notification.worker.js";
 import { createAiWorker } from "./ai.worker.js";
+import { createIntegrityWorker } from "./integrity.worker.js";
+import { scheduleIntegritySweep } from "../jobs/integrity.jobs.js";
 
 // Separate process from the API: `npm run worker`
 async function main() {
   await connectDatabase();
   await connectRedis();
-  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker(), createSeoWorker(), createPerformanceWorker(), createSecurityWorker(), createNotificationWorker(), createAiWorker()];
+  const workers = [createUptimeWorker(), createSslWorker(), createDnsWorker(), createDomainExpiryWorker(), createSeoWorker(), createPerformanceWorker(), createSecurityWorker(), createNotificationWorker(), createAiWorker(), createIntegrityWorker()];
   await reconcileSchedulers();
   await reconcileCheckSchedulers();
   await reconcileSeoSchedulers();
+  await scheduleIntegritySweep();
   logger.info("Workers started");
 
   const shutdown = async () => {

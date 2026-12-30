@@ -162,6 +162,21 @@ describe("list / get / update / delete", () => {
   });
 });
 
+describe("admin verification override", () => {
+  it("is limited to super admins, audited, and stops monitoring when withdrawn", async () => {
+    const owner = await makeUser("alice");
+    const site = await Website.create({ name: "s", url: "https://site.com/", normalizedDomain: "site.com", workspaceId: owner.workspaceId, createdBy: (await User.findOne())!._id, verificationToken: "t" });
+    const set = (verified: boolean) => owner.agent.post(`${API}/admin/websites/${site.id}/verification`).send({ verified });
+
+    expect((await set(true)).status).toBe(403);
+    await User.updateMany({}, { systemRole: "super_admin" });
+    expect((await set(true)).body.data.website.verificationStatus).toBe("verified");
+    await Website.updateOne({ _id: site._id }, { monitoringEnabled: true });
+    expect((await set(false)).body.data.website).toMatchObject({ verificationStatus: "pending", monitoringEnabled: false });
+    expect(await AuditLog.countDocuments({ action: /by_admin$/ })).toBe(2);
+  });
+});
+
 describe("workspace isolation & roles", () => {
   it("never exposes another workspace's websites", async () => {
     const a = await makeUser("alice");

@@ -170,6 +170,13 @@ describe("incidents + uptime hook", { timeout: 20_000 }, () => {
     expect((await as(bob, "patch", `/incidents/${id}`, user.workspaceId).send({ title: "x" })).status).toBe(403);
     expect((await as(bob, "post", `/incidents/${id}/acknowledge`, user.workspaceId)).status).toBe(403);
     expect((await as(bob, "post", `/incidents/${id}/resolve`, user.workspaceId)).status).toBe(403);
+
+    // a member may edit, but not resolve through PATCH
+    await WorkspaceMember.updateOne({ _id: inv.body.data.member._id }, { role: "member" });
+    expect((await as(bob, "patch", `/incidents/${id}`, user.workspaceId).send({ title: "x" })).status).toBe(200);
+    expect((await as(bob, "patch", `/incidents/${id}`, user.workspaceId).send({ status: "resolved" })).status).toBe(403);
+    await WorkspaceMember.updateOne({ _id: inv.body.data.member._id }, { role: "admin" });
+    expect((await as(bob, "patch", `/incidents/${id}`, user.workspaceId).send({ status: "resolved" })).status).toBe(200);
   });
 
   it("cascades incident events when a monitor or website is deleted", async () => {

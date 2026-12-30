@@ -6,6 +6,11 @@ vi.mock("../src/jobs/checks.jobs.js", () => ({
   reconcileCheckSchedulers: vi.fn(async () => {}),
 }));
 
+vi.mock("../src/modules/notifications/notification.sender.js", () => ({
+  sendEmail: vi.fn(async () => ({ ok: true })),
+  sendTelegram: vi.fn(async () => ({ ok: true })),
+}));
+
 import request from "supertest";
 import mongoose from "mongoose";
 import { app } from "../src/app.js";
@@ -15,6 +20,8 @@ import { WorkspaceMember } from "../src/modules/workspace-members/member.model.j
 import { AuditLog } from "../src/modules/audit-logs/auditLog.model.js";
 import { RefreshToken } from "../src/modules/auth/refreshToken.model.js";
 import { sha256 } from "../src/utils/crypto.js";
+import { sendEmail } from "../src/modules/notifications/notification.sender.js";
+import { env } from "../src/config/env.js";
 
 const API = "/api/v1";
 const password = "Passw0rdOK";
@@ -63,8 +70,37 @@ describe("workspace basics", () => {
     expect(res.status).toBe(200);
     expect(await AuditLog.countDocuments({ action: "workspace.updated" })).toBe(1);
   });
+  it("does not let a workspace owner change the plan", async () => {
+    const a = await makeUser("alice");
+    const res = await a.agent.patch(`${API}/workspaces/${a.workspaceId}`).send({ plan: "pro" });
+    expect(res.status).toBe(403);
+    expect((await Workspace.findById(a.workspaceId))!.plan).toBe("free");
+  });
+  it("returns a link instead of sending mail when email is switched off", async () => {
+    env.SEND_VERIFICATION_EMAIL = false;
+    const a = await makeUser("alice");
+    vi.mocked(sendEmail).mockClear();
+    const res = await a.agent.post(`${API}/workspaces/${a.workspaceId}/members/invite`).send({ email: "new@example.com", role: "member" });
+    expect(res.body.data.emailSent).toBe(false);
+    expect(res.body.data.inviteLink).toContain("/invitations/accept?token=");
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+  it("still creates the invitation when the email cannot be sent", async () => {
+    env.SEND_VERIFICATION_EMAIL = true;
+    const a = await makeUser("alice");
+    const url = `${API}/workspaces/${a.workspaceId}/members/invite`;
+    const ok = await a.agent.post(url).send({ email: "first@example.com", role: "member" });
+    expect(ok.body.data.emailSent).toBe(true);
+    expect(ok.body.data.inviteLink).toBeUndefined();
+    vi.mocked(sendEmail).mockRejectedValueOnce(new Error("mail down"));
+    const res = await a.agent.post(url).send({ email: "second@example.com", role: "member" });
+    expect(res.status).toBe(201);
+    expect(res.body.data.emailSent).toBe(false);
+    expect(await WorkspaceMember.countDocuments({ email: "second@example.com", status: "invited" })).toBe(1);
+  });
   it("configures plan-level check schedules", async () => {
     const a = await makeUser("alice");
+    await User.updateOne({ email: a.email }, { systemRole: "super_admin" });
     const res = await a.agent.patch(`${API}/workspaces/${a.workspaceId}`).send({ plan: "pro", settings: { checkSchedules: { dns: { intervalMinutes: 15 } } } });
     expect(res.status).toBe(200);
     expect(res.body.data.workspace).toMatchObject({ plan: "pro", settings: { checkSchedules: { dns: { intervalMinutes: 15 } } } });

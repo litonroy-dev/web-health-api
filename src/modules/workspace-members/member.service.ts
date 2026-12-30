@@ -43,10 +43,18 @@ export async function invite(workspaceId: string, actor: Actor, input: { email: 
     : new WorkspaceMember({ workspaceId, email: input.email, ...fields });
   await member.save();
   const link = `${env.FRONTEND_URL}/invitations/accept?token=${encodeURIComponent(token)}`;
-  await sendEmail(input.email, "Workspace invitation", `You were invited to a workspace.\nAccept: ${link}\n\nToken: ${token}`);
+  let emailSent = false;
+  if (env.SEND_VERIFICATION_EMAIL) try {
+    const sent = await sendEmail(input.email, "Workspace invitation", `You were invited to a workspace.\nAccept: ${link}\n\nToken: ${token}`);
+    emailSent = !("skipped" in sent);
+  } catch (err) {
+    // The invitation is already saved; inviting the same address again resends it.
+    logger.error({ err, email: input.email }, "Failed to send invitation email");
+  }
   if (env.NODE_ENV !== "production") logger.info({ email: input.email, token }, "Workspace invite token (dev only)");
   await recordAudit({ actorId: actor.id, workspaceId, action: "member.invited", targetType: "member", targetId: member.id, metadata: { email: input.email, role: input.role }, ip: actor.ip });
-  return member;
+  // Without an email, the inviter shares the link by hand. Accepting still requires the invited address.
+  return { member, emailSent, inviteLink: emailSent ? undefined : link };
 }
 
 export async function acceptInvite(user: { id: string; email: string }, token: string, ip?: string) {

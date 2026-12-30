@@ -12,6 +12,7 @@ export const QUEUE_NAMES = {
   notification: "notification-queue",
   ai: "ai-analysis-queue",
   report: "report-generation-queue",
+  integrity: "integrity-check-queue",
 } as const;
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 

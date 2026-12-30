@@ -15,7 +15,17 @@ const eventPrefKey: Record<string, string> = {
   "performance.degraded": "performanceDrop",
   "incident.created": "incidentCreated",
   "incident.resolved": "incidentResolved",
+  "security.alert": "securityAlert",
 };
+
+// A recovery notice is filtered like the alert it closes, so whoever hears "down" also hears "recovered".
+const filterAs: Partial<Record<string, keyof typeof sevRank>> = { "monitor.recovered": "high", "incident.resolved": "high" };
+
+function passesSeverity(payload: NotificationPayload, min: keyof typeof sevRank) {
+  // Opt-in event: switching its toggle on is enough.
+  if (payload.event === "seo.completed") return true;
+  return sevRank[filterAs[payload.event] ?? payload.severity] >= sevRank[min];
+}
 
 function eventEnabled(pref: any, event: string) {
   const key = eventPrefKey[event];
@@ -34,7 +44,7 @@ export async function processNotification(payload: NotificationPayload) {
     const pref = await NotificationPreference.findOne({ workspaceId: payload.workspaceId, userId: user._id });
     if (!eventEnabled(pref, payload.event)) continue;
     const min = (pref?.minSeverity ?? "low") as keyof typeof sevRank;
-    if (sevRank[payload.severity] < sevRank[min]) continue;
+    if (!passesSeverity(payload, min)) continue;
     const cooldownMin = pref?.cooldownMinutes ?? 30;
     const cooldownSince = new Date(Date.now() - cooldownMin * 60_000);
 

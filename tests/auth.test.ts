@@ -1,9 +1,15 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../src/modules/notifications/notification.sender.js", () => ({
+  sendEmail: vi.fn(async () => ({ ok: true })),
+  sendTelegram: vi.fn(async () => ({ ok: true })),
+}));
+
 import request from "supertest";
 import mongoose from "mongoose";
 import { app } from "../src/app.js";
 import { User } from "../src/modules/users/user.model.js";
 import { RefreshToken } from "../src/modules/auth/refreshToken.model.js";
+import { sendEmail } from "../src/modules/notifications/notification.sender.js";
 
 const API = "/api/v1/auth";
 const creds = { name: "Test User", email: "test@example.com", password: "Passw0rdOK" };
@@ -96,6 +102,14 @@ describe("password flows", () => {
     expect(ok.status).toBe(200);
     expect((await request(app).post(`${API}/login`).send({ email: creds.email, password: creds.password })).status).toBe(401);
     expect((await request(app).post(`${API}/login`).send({ email: creds.email, password: "NewPassw0rd" })).status).toBe(200);
+  });
+  it("forgot-password answers the same when the email cannot be sent", async () => {
+    await request(app).post(`${API}/register`).send(creds);
+    vi.mocked(sendEmail).mockRejectedValueOnce(new Error("mail down"));
+    const known = await request(app).post(`${API}/forgot-password`).send({ email: creds.email });
+    const unknown = await request(app).post(`${API}/forgot-password`).send({ email: "ghost@example.com" });
+    expect(known.status).toBe(200);
+    expect(known.body).toEqual(unknown.body);
   });
   it("forgot-password never reveals whether the email exists", async () => {
     const res = await request(app).post(`${API}/forgot-password`).send({ email: "ghost@example.com" });

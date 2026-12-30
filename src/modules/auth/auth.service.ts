@@ -132,7 +132,9 @@ export async function forgotPassword(email: string) {
   });
   await user.save();
   const link = `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}`;
-  await sendEmail(email, "Reset your password", `Reset your password: ${link}\n\nToken: ${token}`);
+  // Not awaited: a mail error or delay must not tell the caller that this email has an account.
+  void sendEmail(email, "Reset your password", `Reset your password: ${link}\n\nToken: ${token}`)
+    .catch((err) => logger.error({ err, email }, "Failed to send password reset email"));
   if (env.NODE_ENV !== "production") logger.info({ email, token }, "Password reset token (dev only)");
 }
 

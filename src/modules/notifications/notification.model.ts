@@ -16,6 +16,7 @@ const prefSchema = new Schema({
     performanceDrop: { type: Boolean, default: false },
     incidentCreated: { type: Boolean, default: true },
     incidentResolved: { type: Boolean, default: true },
+    securityAlert: { type: Boolean, default: true },
   },
   minSeverity: { type: String, enum: ["info","low","medium","high","critical"], default: "low" },
   cooldownMinutes: { type: Number, default: 30, min: 0, max: 1440 },

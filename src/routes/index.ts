@@ -13,6 +13,8 @@ import { notificationRouter } from "../modules/notifications/notification.routes
 import { aiRouter } from "../modules/ai/ai.routes.js";
 import { adminRouter } from "../modules/admin/admin.routes.js";
 import { reportRouter } from "../modules/reports/report.routes.js";
+import { integrityRouter } from "../modules/integrity/integrity.routes.js";
+import { auditLogRouter } from "../modules/audit-logs/auditLog.routes.js";
 
 export const router = Router();
 router.use("/auth", authRouter);
@@ -27,6 +29,8 @@ router.use("/notifications", notificationRouter);
 router.use("/ai", aiRouter);
 router.use("/admin", adminRouter);
 router.use("/reports", reportRouter);
+router.use("/audit-logs", auditLogRouter);
+router.use("/integrity", integrityRouter);
 
 router.get("/health", async (_req, res) => {
   const redisOk = redis.status === "ready";

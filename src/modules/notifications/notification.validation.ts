@@ -9,5 +9,6 @@ export const updatePrefSchema = z.object({
     monitorDown: z.boolean().optional(), monitorRecovered: z.boolean().optional(), sslExpiring: z.boolean().optional(),
     domainExpiring: z.boolean().optional(), seoCompleted: z.boolean().optional(), criticalSeo: z.boolean().optional(),
     performanceDrop: z.boolean().optional(), incidentCreated: z.boolean().optional(), incidentResolved: z.boolean().optional(),
+    securityAlert: z.boolean().optional(),
   }).partial().optional(),
 }).refine((v)=>Object.keys(v).length>0,"Nothing to update");

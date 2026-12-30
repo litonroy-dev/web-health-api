@@ -15,6 +15,9 @@ import { paginationSchema, paginationMeta } from "../../utils/pagination.js";
 import { validate } from "../../middlewares/validate.js";
 import { getQueue, QUEUE_NAMES } from "../../queues/index.js";
 import { env } from "../../config/env.js";
+import { z } from "zod";
+import { objectId } from "../../utils/validation.js";
+import { setVerificationByAdmin } from "../websites/website.service.js";
 
 const dashboard: RequestHandler = async (_req,res) => {
   const [users, workspaces, websites, monitors, openIncidents] = await Promise.all([
@@ -79,3 +82,11 @@ adminRouter.get("/queue-health", queueHealth);
 adminRouter.get("/system-health", systemHealth);
 adminRouter.get("/integrations", integrations);
 adminRouter.get("/plans", plans);
+adminRouter.post(
+  "/websites/:id/verification",
+  validate({ params: z.object({ id: objectId }), body: z.object({ verified: z.boolean() }) }),
+  async (req, res) => {
+    const website = await setVerificationByAdmin({ userId: req.user!.id, ip: req.ip }, req.params.id as string, req.body.verified);
+    ok(res, { website }, req.body.verified ? "Website verified" : "Verification removed");
+  },
+);

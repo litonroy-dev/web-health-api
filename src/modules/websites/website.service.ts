@@ -16,6 +16,7 @@ import { deleteSeoForWebsite } from "../seo/seo.service.js";
 import { removeSeoSchedule, syncSeoSchedule } from "../../jobs/seo.jobs.js";
 import { deletePerformanceForWebsite } from "../performance/performance.service.js";
 import { deleteSecurityForWebsite } from "../security/security.service.js";
+import { deleteIntegrityForWebsite } from "../integrity/integrity.service.js";
 
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
@@ -128,6 +129,7 @@ export async function updateWebsite(ctx: Ctx, id: string, input: {
       site.verificationToken = `wh-${randomToken(16)}`;
       site.monitoringEnabled = false;
     }
+    if (url !== site.url) await deleteIntegrityForWebsite(id); // a different page needs a new baseline
     site.url = url;
   }
   if (input.monitoringEnabled !== undefined) {
@@ -156,11 +158,27 @@ export async function deleteWebsite(ctx: Ctx, id: string) {
   await deleteSeoForWebsite(id);
   await deletePerformanceForWebsite(id);
   await deleteSecurityForWebsite(id);
+  await deleteIntegrityForWebsite(id);
   await removeWebsiteSchedules(id);
   await removeSeoSchedule(id);
   await site.deleteOne();
 
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "website.deleted", targetType: "website", targetId: id, metadata: { domain: site.normalizedDomain }, ip: ctx.ip });
+}
+
+/** Platform override: a super admin vouches for ownership, or withdraws it. */
+export async function setVerificationByAdmin(actor: { userId: string; ip?: string }, id: string, verified: boolean) {
+  const site = await Website.findById(id);
+  if (!site) throw new AppError(404, "Website not found");
+  site.verificationStatus = verified ? "verified" : "pending";
+  site.verificationMethod = undefined; // no ownership proof was checked
+  site.verifiedAt = verified ? new Date() : undefined;
+  if (!verified) site.monitoringEnabled = false;
+  await site.save();
+  await recordAudit({ actorId: actor.userId, workspaceId: String(site.workspaceId), action: verified ? "website.verified_by_admin" : "website.unverified_by_admin", targetType: "website", targetId: id, metadata: { domain: site.normalizedDomain }, ip: actor.ip });
+  await syncWebsiteSchedules(id);
+  await syncSeoSchedule(id);
+  return site;
 }
 
 export async function verifyWebsite(ctx: Ctx, id: string, method: VerificationMethod) {

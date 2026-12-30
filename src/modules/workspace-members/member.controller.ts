@@ -8,7 +8,7 @@ const mid = (req: Request) => req.params.memberId as string;
 
 export const list: RequestHandler = async (req, res) => ok(res, { members: await members.listMembers(wid(req)) });
 export const invite: RequestHandler = async (req, res) =>
-  ok(res, { member: await members.invite(wid(req), actor(req), req.body) }, "Invitation created", 201);
+  ok(res, await members.invite(wid(req), actor(req), req.body), "Invitation created", 201);
 export const accept: RequestHandler = async (req, res) =>
   ok(res, { member: await members.acceptInvite(req.user!, req.body.token, req.ip) }, "Invitation accepted");
 export const changeRole: RequestHandler = async (req, res) =>

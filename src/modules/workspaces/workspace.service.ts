@@ -7,6 +7,7 @@ import { deleteChecksForWebsite } from "../checks/checks.service.js";
 import { removeWebsiteSchedules, syncWebsiteSchedules } from "../../jobs/checks.jobs.js";
 import { recordAudit } from "../audit-logs/audit.service.js";
 import { Workspace } from "./workspace.model.js";
+import { deleteIntegrityForWebsite } from "../integrity/integrity.service.js";
 
 export async function createWorkspace(user: { id: string; email: string }, name: string, ip?: string) {
   const workspace = await Workspace.create({ name, ownerId: user.id });
@@ -58,6 +59,7 @@ export async function deleteWorkspace(id: string, actorId: string, ip?: string) 
     await deleteMonitorsForWebsite(site.id);
     await deleteIncidentsForWebsite(site.id);
     await deleteChecksForWebsite(site.id);
+    await deleteIntegrityForWebsite(site.id);
   }
   await Website.deleteMany({ workspaceId: id });
   await WorkspaceMember.deleteMany({ workspaceId: id });
