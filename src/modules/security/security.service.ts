@@ -122,7 +122,7 @@ export async function runSecurityAudit(auditId: string) {
     // Safe Browsing (optional, Google endpoint - not user-supplied)
     if (env.SAFE_BROWSING_API_KEY) {
       try {
-        const body = { client:{clientId:"webhealth",clientVersion:"1.0"}, threatInfo:{threatTypes:["MALWARE","SOCIAL_ENGINEERING","UNWANTED_SOFTWARE","POTENTIALLY_HARMFUL_APPLICATION"], platformTypes:["ANY_PLATFORM"], threatEntryTypes:["URL"], threatEntries:[{url:site.url}] } };
+        const body = { client:{clientId: "sitestayup",clientVersion:"1.0"}, threatInfo:{threatTypes:["MALWARE","SOCIAL_ENGINEERING","UNWANTED_SOFTWARE","POTENTIALLY_HARMFUL_APPLICATION"], platformTypes:["ANY_PLATFORM"], threatEntryTypes:["URL"], threatEntries:[{url:site.url}] } };
         const sbRes = await fetch(`https://safebrowsing.googleapis.com/v4/threatMatches:find?key=${encodeURIComponent(env.SAFE_BROWSING_API_KEY)}`, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
         const sbJson = await sbRes.json().catch(() => ({} as any)) as any;
         const matches = Array.isArray(sbJson?.matches) ? sbJson.matches : [];

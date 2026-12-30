@@ -19,7 +19,7 @@ const schema = z.object({
   SAFE_BROWSING_API_KEY: z.string().optional(),
   BREVO_API_KEY: z.string().optional(),
   BREVO_SENDER_EMAIL: z.string().email().optional(),
-  BREVO_SENDER_NAME: z.string().default("WebHealth"),
+  BREVO_SENDER_NAME: z.string().default("SiteStayUp"),
   SEND_VERIFICATION_EMAIL: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),

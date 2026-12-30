@@ -18,7 +18,7 @@ function sameOrigin(a: string, b: string) {
   try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
 }
 
-function parseRobotsDisallow(body: string, userAgent = "webhealthbot") {
+function parseRobotsDisallow(body: string, userAgent = "sitestayupbot") {
   const lines = body.split(/\r?\n/).map((l) => l.trim());
   let active = false;
   const rules: string[] = [];

@@ -183,7 +183,7 @@ function requestOnce(url: URL, method: string, headers: Record<string, string>, 
     const req = lib.request(url, {
       method,
       lookup: safeLookup,
-      headers: { "user-agent": "WebHealthBot/1.0", accept: "*/*", "accept-encoding": "identity", ...headers },
+      headers: { "user-agent": "SiteStayUpBot/1.0", accept: "*/*", "accept-encoding": "identity", ...headers },
     }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;

@@ -45,7 +45,7 @@ export async function lookupThreats(url: string): Promise<string[] | undefined> 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        client: { clientId: "webhealth", clientVersion: "1.0" },
+        client: { clientId: "sitestayup", clientVersion: "1.0" },
         threatInfo: {
           threatTypes: ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE", "POTENTIALLY_HARMFUL_APPLICATION"],
           platformTypes: ["ANY_PLATFORM"],
