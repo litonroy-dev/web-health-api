@@ -21,6 +21,8 @@ vi.mock("../src/jobs/uptime.jobs.js", () => ({
   enqueueManualCheck: vi.fn(async () => {}),
   reconcileSchedulers: vi.fn(async () => {}),
 }));
+vi.mock("../src/jobs/notification.jobs.js", () => ({ enqueueNotification: vi.fn(async () => {}) }));
+import { enqueueNotification } from "../src/jobs/notification.jobs.js";
 import { safeFetch } from "../src/utils/ssrf.js";
 import { app } from "../src/app.js";
 import { User } from "../src/modules/users/user.model.js";
@@ -136,7 +138,10 @@ describe("incidents + uptime hook", { timeout: 20_000 }, () => {
     const ack = await as(user, "post", `/incidents/${id}/acknowledge`);
     expect(ack.body.data.incident).toMatchObject({ status: "acknowledged" });
     expect(ack.body.data.incident.acknowledgedAt).toBeDefined();
+    vi.mocked(enqueueNotification).mockClear();
     const resolved = await as(user, "post", `/incidents/${id}/resolve`);
+    expect(enqueueNotification).toHaveBeenCalledOnce();
+    expect(enqueueNotification).toHaveBeenCalledWith(expect.objectContaining({ event: "incident.resolved", body: "Incident resolved manually" }));
     expect(resolved.body.data.incident).toMatchObject({ status: "resolved" });
     expect(resolved.body.data.incident.durationSeconds).toBeGreaterThanOrEqual(0);
     expect((await as(user, "post", `/incidents/${id}/acknowledge`)).status).toBe(400);

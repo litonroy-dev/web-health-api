@@ -6,6 +6,7 @@ import type { MonitorDoc } from "../monitors/monitor.model.js";
 import { Incident, type IncidentStatus } from "./incident.model.js";
 import { IncidentEvent, type IncidentEventType } from "./incidentEvent.model.js";
 import { enqueueNotification } from "../../jobs/notification.jobs.js";
+import { logger } from "../../utils/logger.js";
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
 const ACTIVE: IncidentStatus[] = ["open", "investigating", "acknowledged"];
@@ -61,6 +62,15 @@ export async function resolveIncident
   return active.length;
 }
 
+// Never throws: the incident is already saved, so a queue outage must not fail the request.
+async function notifyManualResolve(incident: { id: string; workspaceId: unknown; title: string }) {
+  try {
+    await enqueueNotification({ workspaceId: String(incident.workspaceId), event: "incident.resolved", severity: "info", subject: `Incident resolved: ${incident.title}`, body: "Incident resolved manually", dedupeKey: `incident:${incident.id}:resolved` });
+  } catch (err) {
+    logger.error({ err, incidentId: incident.id }, "Could not queue incident notification");
+  }
+}
+
 async function getOwned(ctx: Ctx, id: string) {
   const incident = await Incident.findOne({ _id: id, workspaceId: ctx.workspaceId });
   if (!incident) throw new AppError(404, "Incident not found");
@@ -100,6 +110,7 @@ export async function updateIncident(ctx: Ctx, id: string, input: { status?: Inc
   } else {
     await addEvent(id, ctx.workspaceId, "note", "Incident updated", ctx.userId);
   }
+  if (incident.status === "resolved") await notifyManualResolve(incident);
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "incident.updated", targetType: "incident", targetId: id, metadata: { fields: Object.keys(input) }, ip: ctx.ip });
   return incident;
 }
@@ -124,6 +135,7 @@ export async function resolveIncidentManually(ctx: Ctx, id: string) {
   incident.durationSeconds = Math.max(0, Math.round((incident.resolvedAt.getTime() - incident.startedAt.getTime()) / 1000));
   await incident.save();
   await addEvent(id, ctx.workspaceId, "resolved", "Incident resolved manually", ctx.userId);
+  await notifyManualResolve(incident);
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "incident.resolved", targetType: "incident", targetId: id, ip: ctx.ip });
   return incident;
 }
