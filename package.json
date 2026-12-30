@@ -2,15 +2,15 @@
   "name": "webhealth-api",
   "version": "1.0.0",
   "description": "Website Health Intelligence Platform Backend API",
-  "main": "dist/server.js",
+  "main": "dist/src/server.js",
   "scripts": {
     "test": "vitest run",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
     "typecheck": "tsc --noEmit",
     "worker": "tsx watch src/workers/index.ts",
-    "worker:start": "node dist/workers/index.js"
+    "worker:start": "node dist/src/workers/index.js"
   },
   "keywords": [
     "website-monitoring",

@@ -11,6 +11,7 @@ const schema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   FRONTEND_URL: z.string().url(),
   ADMIN_URL: z.string().url(),
+  RUN_WORKERS: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   LOG_LEVEL: z.string().default("info"),
   UPTIME_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(10),
   UPTIME_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
