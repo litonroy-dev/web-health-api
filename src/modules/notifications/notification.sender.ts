@@ -23,12 +23,22 @@ export async function sendEmail(to: string, subject: string, text: string) {
   return { ok: true as const };
 }
 
-export async function sendTelegram(chatId: string, text: string) {
-  if (!env.TELEGRAM_BOT_TOKEN) {
+/** Returns the bot's username, or null when Telegram rejects the token. */
+export async function getTelegramBot(token: string) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { result?: { username?: string } };
+  return body.result?.username ?? null;
+}
+
+/** Sends through the user's own bot when a token is given, otherwise through the app's bot. */
+export async function sendTelegram(chatId: string, text: string, botToken?: string) {
+  const token = botToken ?? env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
     logger.info({ chatId }, "Telegram skipped (TELEGRAM_BOT_TOKEN not set)");
     return { skipped: true as const };
   }
-  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text }),

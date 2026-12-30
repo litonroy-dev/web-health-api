@@ -23,6 +23,8 @@ const schema = z.object({
   BREVO_SENDER_NAME: z.string().default("SiteStayUp"),
   SEND_VERIFICATION_EMAIL: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  // Encrypts users' own bot tokens; falls back to JWT_REFRESH_SECRET
+  ENCRYPTION_KEY: z.string().min(32).optional(),
   GEMINI_API_KEY: z.string().optional(),
 });
 

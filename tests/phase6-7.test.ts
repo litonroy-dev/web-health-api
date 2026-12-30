@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 vi.mock("../src/jobs/checks.jobs.js", () => ({ syncWebsiteSchedules: vi.fn(async()=>{}), removeWebsiteSchedules: vi.fn(async()=>{}), reconcileCheckSchedulers: vi.fn(async()=>{}) }));
 vi.mock("../src/jobs/uptime.jobs.js", () => ({ syncMonitorSchedule: vi.fn(async()=>{}), removeMonitorSchedule: vi.fn(async()=>{}), enqueueManualCheck: vi.fn(async()=>{}), reconcileSchedulers: vi.fn(async()=>{}) }));
 vi.mock("../src/jobs/seo.jobs.js", () => ({ enqueueSeoAudit: vi.fn(async()=>{}), syncSeoSchedule: vi.fn(async()=>{}), removeSeoSchedule: vi.fn(async()=>{}), reconcileSeoSchedulers: vi.fn(async()=>{}) }));
-vi.mock("../src/modules/notifications/notification.sender.js", () => ({ sendEmail: vi.fn(async()=>{}), sendTelegram: vi.fn(async()=>{}) }));
+vi.mock("../src/modules/notifications/notification.sender.js", () => ({ sendEmail: vi.fn(async()=>{}), sendTelegram: vi.fn(async()=>{}), getTelegramBot: vi.fn(async(t: string)=> t.startsWith("11111:") ? "my_alerts_bot" : null) }));
 vi.mock("../src/queues/index.js", () => ({ QUEUE_NAMES: { notification: "notification-queue" }, getQueue: vi.fn(() => ({ add: vi.fn(async()=>{}) })), closeQueues: vi.fn() }));
 
 import { app } from "../src/app.js";
@@ -15,6 +15,7 @@ import { WorkspaceMember } from "../src/modules/workspace-members/member.model.j
 import { AuditLog } from "../src/modules/audit-logs/auditLog.model.js";
 import { RefreshToken } from "../src/modules/auth/refreshToken.model.js";
 import { NotificationPreference, NotificationDelivery } from "../src/modules/notifications/notification.model.js";
+import { sendTelegram } from "../src/modules/notifications/notification.sender.js";
 import { processNotification } from "../src/modules/notifications/notification.service.js";
 
 const API="/api/v1"; const password="Passw0rdOK";
@@ -58,6 +59,33 @@ describe("notifications prefs + admin guard", () => {
     await NotificationDelivery.deleteMany({});
     await as(a,"patch","/notifications/preferences").send({ minSeverity:"critical" });
     expect((await send("monitor.recovered")).delivered).toBe(0);
+  });
+
+  it("uses the member's own Telegram bot and never returns its token", async () => {
+    const a = await makeUser("dave");
+    const token = "11111:" + "a".repeat(35);
+    const saved = await as(a,"patch","/notifications/preferences").send({ telegramEnabled:true, telegramChatId:"42", telegramBotToken:token });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.preferences.telegramBotUsername).toBe("my_alerts_bot");
+    expect(JSON.stringify(saved.body)).not.toContain(token);
+    expect((await as(a,"get","/notifications/preferences")).body.data.preferences.telegramBotToken).toBeUndefined();
+    const stored = await NotificationPreference.findOne({ telegramChatId:"42" }).select("+telegramBotToken");
+    expect(stored!.telegramBotToken).toBeTruthy();
+    expect(stored!.telegramBotToken).not.toContain(token);
+
+    const send = (key: string) => processNotification({ workspaceId:a.workspaceId, event:"monitor.down", severity:"high", subject:"s", body:"b", dedupeKey:key });
+    await send("own");
+    expect(vi.mocked(sendTelegram)).toHaveBeenLastCalledWith("42", "s\n\nb", token);
+
+    await as(a,"patch","/notifications/preferences").send({ telegramBotToken:null });
+    await send("shared");
+    expect(vi.mocked(sendTelegram)).toHaveBeenLastCalledWith("42", "s\n\nb", undefined);
+  });
+
+  it("rejects a bot token that is malformed or refused by Telegram", async () => {
+    const a = await makeUser("erin");
+    expect((await as(a,"patch","/notifications/preferences").send({ telegramBotToken:"nope" })).status).toBe(400);
+    expect((await as(a,"patch","/notifications/preferences").send({ telegramBotToken:"22222:" + "b".repeat(35) })).status).toBe(400);
   });
 
   it("blocks non-super-admin from admin endpoints", async () => {

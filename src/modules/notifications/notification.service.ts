@@ -2,6 +2,7 @@
 import { WorkspaceMember } from "../workspace-members/member.model.js";
 import { User } from "../users/user.model.js";
 import { sendEmail, sendTelegram } from "./notification.sender.js";
+import { open } from "../../utils/secretBox.js";
 import type { NotificationPayload } from "../../jobs/notification.jobs.js";
 
 const sevRank = { info:0, low:1, medium:2, high:3, critical:4 } as const;
@@ -41,7 +42,7 @@ export async function processNotification(payload: NotificationPayload) {
   let delivered = 0;
   const failures: unknown[] = [];
   for (const user of users) {
-    const pref = await NotificationPreference.findOne({ workspaceId: payload.workspaceId, userId: user._id });
+    const pref = await NotificationPreference.findOne({ workspaceId: payload.workspaceId, userId: user._id }).select("+telegramBotToken");
     if (!eventEnabled(pref, payload.event)) continue;
     const min = (pref?.minSeverity ?? "low") as keyof typeof sevRank;
     if (!passesSeverity(payload, min)) continue;
@@ -64,7 +65,7 @@ export async function processNotification(payload: NotificationPayload) {
       const recent = await NotificationDelivery.findOne({ dedupeKey, createdAt: { $gte: cooldownSince }, status: { $in: ["sent","queued"] } });
       if (!recent) {
         const d = await NotificationDelivery.create({ workspaceId: payload.workspaceId, userId: user._id, channel:"telegram", event: payload.event, target: chatId, subject: payload.subject, body: payload.body, dedupeKey, status:"queued" });
-        try { await sendTelegram(chatId, `${payload.subject}\n\n${payload.body}`); d.status="sent"; d.sentAt=new Date(); d.attempts=(d.attempts??0)+1; await d.save(); delivered++; }
+        try { await sendTelegram(chatId, `${payload.subject}\n\n${payload.body}`, pref?.telegramBotToken ? open(pref.telegramBotToken) : undefined); d.status="sent"; d.sentAt=new Date(); d.attempts=(d.attempts??0)+1; await d.save(); delivered++; }
         catch (err) { d.status="failed"; d.error=String((err as Error).message ?? err).slice(0,300); d.attempts=(d.attempts??0)+1; await d.save(); failures.push(err); }
       }
     }

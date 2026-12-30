@@ -6,6 +6,8 @@ const prefSchema = new Schema({
   emailEnabled: { type: Boolean, default: true },
   telegramEnabled: { type: Boolean, default: false },
   telegramChatId: { type: String },
+  telegramBotToken: { type: String, select: false }, // encrypted; never sent to clients
+  telegramBotUsername: { type: String },
   events: {
     monitorDown: { type: Boolean, default: true },
     monitorRecovered: { type: Boolean, default: true },
