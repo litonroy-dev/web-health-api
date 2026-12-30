@@ -7,6 +7,8 @@ import { Incident, type IncidentStatus } from "./incident.model.js";
 import { IncidentEvent, type IncidentEventType } from "./incidentEvent.model.js";
 import { enqueueNotification } from "../../jobs/notification.jobs.js";
 import { logger } from "../../utils/logger.js";
+import { enqueueManualCheck } from "../../jobs/uptime.jobs.js";
+import { User } from "../users/user.model.js";
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
 const ACTIVE: IncidentStatus[] = ["open", "investigating", "acknowledged"];
@@ -62,13 +64,30 @@ export async function resolveIncident
   return active.length;
 }
 
-// Never throws: the incident is already saved, so a queue outage must not fail the request.
-async function notifyManualResolve(incident: { id: string; workspaceId: unknown; title: string }) {
+export const hasActiveIncident = async (monitorId: Types.ObjectId) => Boolean(await Incident.exists({ monitorId, status: { $in: ACTIVE } }));
+
+// The incident is already saved when these run, so a queue outage is logged, never returned to the caller.
+async function bestEffort(incidentId: string, what: string, task: () => Promise<unknown>) {
   try {
-    await enqueueNotification({ workspaceId: String(incident.workspaceId), event: "incident.resolved", severity: "info", subject: `Incident resolved: ${incident.title}`, body: "Incident resolved manually", dedupeKey: `incident:${incident.id}:resolved` });
+    await task();
   } catch (err) {
-    logger.error({ err, incidentId: incident.id }, "Could not queue incident notification");
+    logger.error({ err, incidentId }, `Could not queue ${what}`);
   }
+}
+
+type SavedIncident = { id: string; workspaceId: unknown; monitorId: unknown; title: string };
+
+/** Tells the team, then re-checks the monitor: a site that is still down opens a new incident and alerts again. */
+async function afterManualResolve(incident: SavedIncident) {
+  await bestEffort(incident.id, "incident notification", () => enqueueNotification({ workspaceId: String(incident.workspaceId), event: "incident.resolved", severity: "info", subject: `Incident resolved: ${incident.title}`, body: "Incident resolved manually", dedupeKey: `incident:${incident.id}:resolved` }));
+  await bestEffort(incident.id, "monitor re-check", () => enqueueManualCheck(String(incident.monitorId)));
+}
+
+async function notifyAcknowledged(incident: SavedIncident, userId: string) {
+  await bestEffort(incident.id, "incident notification", async () => {
+    const user = await User.findById(userId).select("name");
+    await enqueueNotification({ workspaceId: String(incident.workspaceId), event: "incident.acknowledged", severity: "info", subject: `Incident acknowledged: ${incident.title}`, body: `${user?.name ?? "A team member"} is looking into it`, dedupeKey: `incident:${incident.id}:acknowledged` });
+  });
 }
 
 async function getOwned(ctx: Ctx, id: string) {
@@ -110,7 +129,8 @@ export async function updateIncident(ctx: Ctx, id: string, input: { status?: Inc
   } else {
     await addEvent(id, ctx.workspaceId, "note", "Incident updated", ctx.userId);
   }
-  if (incident.status === "resolved") await notifyManualResolve(incident);
+  if (incident.status === "resolved") await afterManualResolve(incident);
+  else if (incident.status === "acknowledged" && before !== "acknowledged") await notifyAcknowledged(incident, ctx.userId);
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "incident.updated", targetType: "incident", targetId: id, metadata: { fields: Object.keys(input) }, ip: ctx.ip });
   return incident;
 }
@@ -118,11 +138,13 @@ export async function updateIncident(ctx: Ctx, id: string, input: { status?: Inc
 export async function acknowledgeIncident(ctx: Ctx, id: string) {
   const incident = await getOwned(ctx, id);
   if (incident.status === "resolved") throw new AppError(400, "Incident is already resolved");
+  const before = incident.status;
   incident.status = "acknowledged";
   incident.acknowledgedAt = new Date();
   incident.acknowledgedBy = new Types.ObjectId(ctx.userId);
   await incident.save();
   await addEvent(id, ctx.workspaceId, "acknowledged", "Incident acknowledged", ctx.userId);
+  if (before !== "acknowledged") await notifyAcknowledged(incident, ctx.userId);
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "incident.acknowledged", targetType: "incident", targetId: id, ip: ctx.ip });
   return incident;
 }
@@ -135,7 +157,7 @@ export async function resolveIncidentManually(ctx: Ctx, id: string) {
   incident.durationSeconds = Math.max(0, Math.round((incident.resolvedAt.getTime() - incident.startedAt.getTime()) / 1000));
   await incident.save();
   await addEvent(id, ctx.workspaceId, "resolved", "Incident resolved manually", ctx.userId);
-  await notifyManualResolve(incident);
+  await afterManualResolve(incident);
   await recordAudit({ actorId: ctx.userId, workspaceId: ctx.workspaceId, action: "incident.resolved", targetType: "incident", targetId: id, ip: ctx.ip });
   return incident;
 }

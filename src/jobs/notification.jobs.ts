@@ -1,7 +1,7 @@
 ﻿import { getQueue, QUEUE_NAMES } from "../queues/index.js";
 export type NotificationEvent =
   | "monitor.down" | "monitor.recovered" | "ssl.expiring" | "domain.expiring"
-  | "seo.completed" | "seo.critical" | "performance.degraded" | "incident.created" | "incident.resolved" | "security.alert";
+  | "seo.completed" | "seo.critical" | "performance.degraded" | "incident.created" | "incident.resolved" | "incident.acknowledged" | "security.alert";
 
 export interface NotificationPayload {
   workspaceId: string;

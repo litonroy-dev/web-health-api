@@ -24,6 +24,7 @@ vi.mock("../src/jobs/uptime.jobs.js", () => ({
 vi.mock("../src/jobs/notification.jobs.js", () => ({ enqueueNotification: vi.fn(async () => {}) }));
 import { enqueueNotification } from "../src/jobs/notification.jobs.js";
 import { safeFetch } from "../src/utils/ssrf.js";
+import { enqueueManualCheck } from "../src/jobs/uptime.jobs.js";
 import { app } from "../src/app.js";
 import { User } from "../src/modules/users/user.model.js";
 import { Workspace } from "../src/modules/workspaces/workspace.model.js";
@@ -114,6 +115,19 @@ describe("incidents + uptime hook", { timeout: 20_000 }, () => {
     expect(await Incident.countDocuments()).toBe(1);
   });
 
+  it("alerts again when a manually resolved monitor is still down", async () => {
+    const { monitor, user } = await setup({ retries: 0 });
+    await toDown(monitor._id);
+    await as(user, "post", `/incidents/${(await Incident.findOne())!.id}/resolve`);
+    vi.mocked(enqueueNotification).mockClear();
+
+    expect(await toDown(monitor._id)).toMatchObject({ transition: "down" });
+    const reopened = await Incident.findOne({ status: "open" });
+    expect(await Incident.countDocuments()).toBe(2);
+    expect(enqueueNotification).toHaveBeenCalledWith(expect.objectContaining({ event: "monitor.down", dedupeKey: `monitor:${monitor._id}:down:${reopened!.id}` }));
+    expect(await toDown(monitor._id)).toMatchObject({ transition: null });
+  });
+
   it("lists, filters and serves incident timeline", async () => {
     const { monitor, site, user } = await setup({ retries: 0 });
     await toDown(monitor._id);
@@ -135,20 +149,25 @@ describe("incidents + uptime hook", { timeout: 20_000 }, () => {
     await toDown(monitor._id);
     const id = (await Incident.findOne())!.id;
     expect((await as(user, "patch", `/incidents/${id}`).send({ status: "investigating", title: "Investigating outage" })).body.data.incident).toMatchObject({ status: "investigating", title: "Investigating outage" });
+    vi.mocked(enqueueNotification).mockClear();
     const ack = await as(user, "post", `/incidents/${id}/acknowledge`);
+    await as(user, "post", `/incidents/${id}/acknowledge`); // a second click stays quiet
+    expect(enqueueNotification).toHaveBeenCalledOnce();
+    expect(enqueueNotification).toHaveBeenCalledWith(expect.objectContaining({ event: "incident.acknowledged", body: "alice user is looking into it" }));
     expect(ack.body.data.incident).toMatchObject({ status: "acknowledged" });
     expect(ack.body.data.incident.acknowledgedAt).toBeDefined();
     vi.mocked(enqueueNotification).mockClear();
     const resolved = await as(user, "post", `/incidents/${id}/resolve`);
     expect(enqueueNotification).toHaveBeenCalledOnce();
     expect(enqueueNotification).toHaveBeenCalledWith(expect.objectContaining({ event: "incident.resolved", body: "Incident resolved manually" }));
+    expect(enqueueManualCheck).toHaveBeenCalledWith(monitor._id);
     expect(resolved.body.data.incident).toMatchObject({ status: "resolved" });
     expect(resolved.body.data.incident.durationSeconds).toBeGreaterThanOrEqual(0);
     expect((await as(user, "post", `/incidents/${id}/acknowledge`)).status).toBe(400);
     expect((await as(user, "patch", `/incidents/${id}`).send({})).status).toBe(400);
     expect((await as(user, "patch", `/incidents/${id}`).send({ status: "resolved" })).status).toBe(400);
-    expect(await IncidentEvent.countDocuments({ type: "acknowledged" })).toBe(1);
-    expect(await AuditLog.countDocuments({ action: "incident.acknowledged" })).toBe(1);
+    expect(await IncidentEvent.countDocuments({ type: "acknowledged" })).toBe(2); // both clicks are on the timeline
+    expect(await AuditLog.countDocuments({ action: "incident.acknowledged" })).toBe(2);
     expect(await AuditLog.countDocuments({ action: "incident.resolved" })).toBe(1);
   });
 

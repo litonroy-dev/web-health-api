@@ -4,7 +4,7 @@ import { paginationMeta } from "../../utils/pagination.js";
 import { Website } from "../websites/website.model.js";
 import { Monitor, type MonitorDoc } from "../monitors/monitor.model.js";
 import { UptimeCheck } from "./uptimeCheck.model.js";
-import { openIncident, resolveIncident } from "../incidents/incident.service.js";
+import { hasActiveIncident, openIncident, resolveIncident } from "../incidents/incident.service.js";
 import { enqueueNotification } from "../../jobs/notification.jobs.js";
 
 
@@ -76,15 +76,19 @@ export async function runUptimeCheck(monitorId: string, opts: { retryDelayMs?: n
     monitor.consecutiveFailures += 1;
     if (monitor.consecutiveFailures >= monitor.failureThreshold) next = "down";
   }
-  const transition: Transition = previous !== "down" && next === "down" ? "down" : previous === "down" && next === "up" ? "recovered" : null;
+  // Still down but its incident was resolved by hand: treat it as going down again.
+  const reopened = previous === "down" && next === "down" && !(await hasActiveIncident(monitor._id));
+  const transition: Transition = reopened || (previous !== "down" && next === "down") ? "down" : previous === "down" && next === "up" ? "recovered" : null;
   monitor.status = next;
   monitor.lastCheckedAt = now;
   if (next !== previous) monitor.lastStatusChangeAt = now;
   await monitor.save();
 
   if (transition === "down") {
-    await openIncident(monitor, result.errorMessage, String(check._id));
-    await enqueueNotification({ workspaceId: String(monitor.workspaceId), event: "monitor.down", severity: "high", subject: `${monitor.name} is down`, body: result.errorMessage ?? "Monitor check failed", dedupeKey: `monitor:${monitor.id}:down` });
+    const incident = await openIncident(monitor, result.errorMessage, String(check._id));
+    // A reopened outage gets its own key, so the cooldown of the earlier alert does not swallow it.
+    const dedupeKey = reopened ? `monitor:${monitor.id}:down:${incident.id}` : `monitor:${monitor.id}:down`;
+    await enqueueNotification({ workspaceId: String(monitor.workspaceId), event: "monitor.down", severity: "high", subject: `${monitor.name} is down`, body: result.errorMessage ?? "Monitor check failed", dedupeKey });
   }
   if (transition === "recovered") {
     await resolveIncident(monitor, String(check._id));

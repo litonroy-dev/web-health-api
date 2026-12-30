@@ -16,11 +16,12 @@ const eventPrefKey: Record<string, string> = {
   "performance.degraded": "performanceDrop",
   "incident.created": "incidentCreated",
   "incident.resolved": "incidentResolved",
+  "incident.acknowledged": "incidentAcknowledged",
   "security.alert": "securityAlert",
 };
 
 // A recovery notice is filtered like the alert it closes, so whoever hears "down" also hears "recovered".
-const filterAs: Partial<Record<string, keyof typeof sevRank>> = { "monitor.recovered": "high", "incident.resolved": "high" };
+const filterAs: Partial<Record<string, keyof typeof sevRank>> = { "monitor.recovered": "high", "incident.resolved": "high", "incident.acknowledged": "high" };
 
 function passesSeverity(payload: NotificationPayload, min: keyof typeof sevRank) {
   // Opt-in event: switching its toggle on is enough.

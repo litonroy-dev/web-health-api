@@ -17,6 +17,7 @@ const prefSchema = new Schema({
     criticalSeo: { type: Boolean, default: true },
     performanceDrop: { type: Boolean, default: false },
     incidentCreated: { type: Boolean, default: true },
+    incidentAcknowledged: { type: Boolean, default: true },
     incidentResolved: { type: Boolean, default: true },
     securityAlert: { type: Boolean, default: true },
   },
