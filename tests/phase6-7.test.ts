@@ -88,6 +88,19 @@ describe("notifications prefs + admin guard", () => {
     expect((await as(a,"patch","/notifications/preferences").send({ telegramBotToken:"22222:" + "b".repeat(35) })).status).toBe(400);
   });
 
+  it("reports why a retry failed instead of a 500", async () => {
+    const a = await makeUser("frank");
+    await as(a,"patch","/notifications/preferences").send({ telegramEnabled:true, telegramChatId:"43", emailEnabled:false });
+    await processNotification({ workspaceId:a.workspaceId, event:"monitor.down", severity:"high", subject:"s", body:"b", dedupeKey:"retry" });
+    const d = await NotificationDelivery.findOne({ target:"43" });
+    await NotificationDelivery.updateOne({ _id:d!._id }, { status:"failed" });
+
+    vi.mocked(sendTelegram).mockRejectedValueOnce(new Error("Telegram failed: 400 chat not found"));
+    const failed = await as(a,"post",`/notifications/deliveries/${d!.id}/retry`);
+    expect(failed.status).toBe(502);
+    expect(failed.body.message).toBe("Telegram failed: 400 chat not found");
+  });
+
   it("blocks non-super-admin from admin endpoints", async () => {
     const a = await makeUser("bob");
     const res = await a.agent.get(`${API}/admin/dashboard`);

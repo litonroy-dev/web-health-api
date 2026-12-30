@@ -60,7 +60,8 @@ export async function retryDelivery(ctx: Ctx, id: string) {
   } catch (err) {
     d.status = "failed"; d.error = String((err as Error).message ?? err).slice(0, 300); d.attempts = (d.attempts ?? 0) + 1;
     await d.save();
-    throw err;
+    // A provider rejecting the message is not a server bug: tell the caller why it failed.
+    throw new AppError(502, d.error);
   }
   return d;
 }
