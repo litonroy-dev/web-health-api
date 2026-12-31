@@ -6,6 +6,8 @@ import { SecurityAudit, SecurityIssue } from "./security.model.js";
 import { enqueueSecurityAudit } from "../../jobs/security.jobs.js";
 import { safeFetch, safeTlsCertificate } from "../../utils/ssrf.js";
 import { env } from "../../config/env.js";
+import { lookupThreats } from "../integrity/integrity.sources.js";
+import { findExposedFiles, politeVisit } from "../integrity/integrity.probes.js";
 
 interface Ctx { workspaceId: string; userId: string; ip?: string }
 type Sev = "critical"|"high"|"medium"|"low"|"info";
@@ -121,20 +123,24 @@ export async function runSecurityAudit(auditId: string) {
 
     // Safe Browsing (optional, Google endpoint - not user-supplied)
     if (env.SAFE_BROWSING_API_KEY) {
-      try {
-        const body = { client:{clientId: "sitestayup",clientVersion:"1.0"}, threatInfo:{threatTypes:["MALWARE","SOCIAL_ENGINEERING","UNWANTED_SOFTWARE","POTENTIALLY_HARMFUL_APPLICATION"], platformTypes:["ANY_PLATFORM"], threatEntryTypes:["URL"], threatEntries:[{url:site.url}] } };
-        const sbRes = await fetch(`https://safebrowsing.googleapis.com/v4/threatMatches:find?key=${encodeURIComponent(env.SAFE_BROWSING_API_KEY)}`, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
-        const sbJson = await sbRes.json().catch(() => ({} as any)) as any;
-        const matches = Array.isArray(sbJson?.matches) ? sbJson.matches : [];
-        checks.safeBrowsing = { checked: true, matches: matches.length };
-        if (matches.length > 0) push(issues,{type:"safe_browsing_match",severity:"critical",message:`Google Safe Browsing reported ${matches.length} threat match(es).`,recommendation:"Investigate and clean the site, then request a review in Google Search Console.",details:{matches: matches.slice(0,5)}});
-      } catch (err) {
-        checks.safeBrowsing = { checked:false, error:String((err as Error).message ?? err).slice(0,200) };
+      const threats = await lookupThreats(site.url);
+      if (!threats) {
+        checks.safeBrowsing = { checked:false, reason:"Safe Browsing lookup failed" };
+        push(issues,{type:"safe_browsing_check_failed",severity:"info",message:"Could not complete the Google Safe Browsing check.",recommendation:"Run the audit again later. If it keeps failing, check the Safe Browsing API key and quota."});
+      } else {
+        checks.safeBrowsing = { checked: true, matches: threats.length };
+        if (threats.length > 0) push(issues,{type:"safe_browsing_match",severity:"critical",message:`Google Safe Browsing reported ${threats.length} threat type(s).`,recommendation:"Investigate and clean the site, then request a review in Google Search Console.",details:{threatTypes: threats}});
       }
     } else {
       checks.safeBrowsing = { checked:false, reason:"SAFE_BROWSING_API_KEY not configured" };
       push(issues,{type:"safe_browsing_not_configured",severity:"info",message:"Google Safe Browsing check not configured.",recommendation:"Configure SAFE_BROWSING_API_KEY to enable reputation checks."});
     }
+
+    // files that should never be downloadable; only on request, as firewalls dislike these probes
+    const exposed = await findExposedFiles(politeVisit(), site.url);
+    checks.exposedFiles = exposed ? { checked: true, found: exposed } : { checked: false };
+    if (!exposed) push(issues,{type:"exposed_files_check_failed",severity:"info",message:"Could not check for exposed private files.",recommendation:"Run the audit again later. A firewall may be blocking the requests."});
+    else if (exposed.length) push(issues,{type:"exposed_file",severity:"critical",message:`Private files anyone can download: ${exposed.join(", ")}.`,recommendation:"Remove or block these files and change any passwords inside them.",details:{paths:exposed}});
 
     // domain expiry (best-effort info)
     try {

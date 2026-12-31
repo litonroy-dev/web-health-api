@@ -8,7 +8,7 @@ import { Website } from "../modules/websites/website.model.js";
 
 export function createIntegrityWorker() {
   const worker = new Worker(QUEUE_NAMES.integrity, async (job) => {
-    if (job.name !== "sweep") return runIntegrityCheck(job.data.websiteId);
+    if (job.name !== "sweep") return runIntegrityCheck(job.data.websiteId, job.data.deep);
     for await (const site of Website.find({ verificationStatus: "verified", monitoringEnabled: true }).select("_id").cursor()) {
       await enqueueIntegrityCheck(site.id);
     }

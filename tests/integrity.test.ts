@@ -33,6 +33,24 @@ describe("integrity analyzer", () => {
     expect(types(clean)).toEqual([]);
     expect(types(clean.replace("shop1 ", "newword "))).toEqual([]);
   });
+  it("trusts well known frames, but not scripts from the same places", () => {
+    expect(types(clean + `<iframe src="https://www.youtube.com/embed/x"></iframe><iframe src="//www.google.com/maps/embed?pb=1"></iframe>`)).toEqual([]);
+    expect(types(clean + `<script src="https://www.youtube.com/x.js"></script>`)).toEqual(["new_external_source"]);
+    expect(types(clean + `<iframe src="https://youtube.com.evil.test/x"></iframe>`)).toEqual(["new_external_source"]);
+  });
+  it("reports disguised scripts and hidden links already on the first check", () => {
+    const first = (body: string) => compareSnapshots(undefined, snap(page(body))).map((f) => f.type);
+    const links = (style: string, ...hosts: string[]) => `<div style="${style}">${hosts.map((h) => `<a href="https://${h}/">x</a>`).join("")}</div>`;
+    expect(first(`<script>eval(atob("YWxlcnQoMSk="))</script>`)).toEqual(["suspicious_script"]);
+    expect(first(`<script>if (document.referrer.indexOf("google") > -1) window.location = "https://bad.test"</script>`)).toEqual(["suspicious_script"]);
+    expect(first(links("position:absolute; left:-9999px", "bad.test"))).toEqual(["hidden_links"]);
+    expect(first(links("display:none", "a.test", "b.test", "c.test"))).toEqual(["hidden_links"]);
+    // ordinary pages: analytics, a closed menu, social links
+    expect(first(`<script>var ref = document.referrer; ga("send", ref); var d = atob("eA==");</script>`)).toEqual([]);
+    expect(first(links("display:none", "partner.test"))).toEqual([]);
+    expect(first(links("display:none", "facebook.com", "x.com", "instagram.com"))).toEqual([]);
+    expect(first(links("color:red", "a.test", "b.test", "c.test"))).toEqual([]);
+  });
   it("reports defacement, new sources, miners and redirects", () => {
     expect(types(page("Hacked by someone"))).toEqual(["hack_text", "content_changed"]);
     expect(types(clean + `<script src="//evil.test/x.js"></script>`)).toEqual(["new_external_source"]);
@@ -107,6 +125,45 @@ describe("integrity checks", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
     expect(await real.lookupThreats("https://site.com/")).toEqual([]);
     vi.unstubAllGlobals();
+  });
+
+  it("reports cloaking, spam and forms on inner pages", async () => {
+    const { site, call } = await setup();
+    const inner = { body: page("about us") };
+    vi.mocked(safeFetch).mockImplementation(async (url, opts) => {
+      const path = new URL(url).pathname;
+      let body = page(words("shop"), `<a href="/about">About</a>`);
+      let status = 200;
+      if (path === "/about") body = inner.body;
+      else if (path !== "/") status = 404;
+      else if (inner.body.includes("form") && opts?.headers?.["user-agent"]?.includes("Googlebot")) body = page("slot gacor");
+      return { status, body, finalUrl: url, headers: {}, redirects: [], truncated: false, responseTimeMs: 1 };
+    });
+    expect(await runIntegrityCheck(site.id)).toMatchObject({ status: "ok" });
+
+    inner.body = page(`Cheap viagra <form action="https://thief.test/collect"></form>`);
+    await runIntegrityCheck(site.id, true);
+    const found = (await call("get", site.id)).body.data.integrity.findings.map((f: { type: string }) => f.type);
+    expect(found).toEqual(["spam_keywords", "form_target", "cloaking"]);
+
+    // a quick check reads only the home page and keeps what the full one found
+    vi.mocked(safeFetch).mockClear();
+    expect(await runIntegrityCheck(site.id)).toMatchObject({ findings: 3 });
+    expect(safeFetch).toHaveBeenCalledTimes(1);
+    expect(enqueueNotification).toHaveBeenCalledTimes(1);
+
+    const accepted = (await call("post", `${site.id}/accept`)).body.data.integrity;
+    expect(accepted.findings.map((f: { type: string }) => f.type)).toEqual(["cloaking"]);
+  });
+
+  it("stops the extra requests when the site says to slow down", async () => {
+    const { site } = await setup();
+    vi.mocked(safeFetch).mockReset().mockImplementation(async (url) => {
+      const home = new URL(url).pathname === "/";
+      return { status: home ? 200 : 429, body: home ? clean : "", finalUrl: url, headers: {}, redirects: [], truncated: false, responseTimeMs: 1 };
+    });
+    expect(await runIntegrityCheck(site.id)).toMatchObject({ status: "ok" });
+    expect(safeFetch).toHaveBeenCalledTimes(2); // home page, then the refused sitemap
   });
 
   it("ignores error pages and hides other workspaces", async () => {

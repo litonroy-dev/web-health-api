@@ -8,6 +8,8 @@ const schema = new Schema({
   current: { type: Schema.Types.Mixed },  // latest snapshot
   dnsBaseline: { type: Schema.Types.Mixed },
   dnsCurrent: { type: Schema.Types.Mixed },
+  inner: { type: Schema.Types.Mixed },    // snapshots of inner pages from the last full check
+  deepCheckedAt: Date,
   findings: [{ _id: false, type: { type: String, required: true }, message: { type: String, required: true } }],
   alertedSignature: String, // so the same findings are announced once
   baselineAt: Date,

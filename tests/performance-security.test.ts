@@ -81,6 +81,7 @@ describe("security audits", () => {
     tlsMock.mockResolvedValueOnce({ host:"secure.test", valid:true, validFrom:new Date(), validTo:new Date(Date.now()+5*86400000), daysRemaining:5, issuer:"CA" } as any);
     fetchMock.mockImplementation(async (url: string) => {
       if (String(url).includes("rdap.org")) return { status:200, headers:{}, body: JSON.stringify({ events:[{eventAction:"expiration", eventDate: new Date(Date.now()+10*86400000).toISOString()}] }), finalUrl:String(url), redirects:[], truncated:false, responseTimeMs:1 } as any;
+      if (String(url).endsWith("/.env")) return { status:200, headers:{}, body:"DB_PASSWORD=x", finalUrl:String(url), redirects:[], truncated:false, responseTimeMs:1 } as any;
       return { status:200, headers:{ "content-type":"text/html", server:"nginx/1.2" }, body:"<html>http://x</html>", finalUrl:String(url), redirects:[], truncated:false, responseTimeMs:1 } as any;
     });
     const r = await runSecurityAudit(id);
@@ -92,5 +93,6 @@ describe("security audits", () => {
     expect(types).toContain("missing_csp");
     expect(types).toContain("ssl_expiring_soon");
     expect(types).toContain("domain_expiring_soon");
+    expect(issues.body.data.items.find((i:any)=>i.type==="exposed_file").details.paths).toEqual(["/.env"]);
   });
 });
